@@ -14,6 +14,7 @@ const stockpileViewPath = path.resolve('components/parts/StockpileInventoryView.
 const partsViewPath = path.resolve('components/parts/PartsView.tsx');
 const addPartModalPath = path.resolve('components/parts/AddPartModal.tsx');
 const stockTransferModalPath = path.resolve('components/parts/StockTransferModal.tsx');
+const harvestTransferModalPath = path.resolve('components/parts/HarvestTransferModal.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -708,6 +709,94 @@ check('47. GUARD: StockTransferModal.tsx still takes isOpen: boolean and returns
   const src = fs.readFileSync(stockTransferModalPath, 'utf8');
   assert.ok(/\bisOpen:\s*boolean\b/.test(src), 'StockTransferModal.tsx missing isOpen: boolean prop');
   assert.ok(src.includes('if (!isOpen) return null;'), 'StockTransferModal.tsx missing if (!isOpen) return null;');
+});
+
+check('48. HarvestTransferModal.tsx imports useModalState and ModalError, declares modalState = useModalState(), and has NO loading / setLoading / own error / alert(', () => {
+  const src = fs.readFileSync(harvestTransferModalPath, 'utf8');
+  assert.ok(
+    /import\s*\{[^}]*\buseModalState\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/hooks\/useModalState['"]/.test(src),
+    'HarvestTransferModal.tsx does not import useModalState'
+  );
+  assert.ok(
+    /import\s*\{[^}]*\bModalError\b[^}]*\}\s*from\s*['"]\.\.\/common\/ModalError['"]/.test(src),
+    'HarvestTransferModal.tsx does not import ModalError'
+  );
+  assert.ok(/const\s+modalState\s*=\s*useModalState\(\)/.test(src), 'Missing const modalState = useModalState()');
+  assert.ok(!/\bloading\b/.test(src), 'HarvestTransferModal.tsx must not reference loading');
+  assert.ok(!/\bsetLoading\b/.test(src), 'HarvestTransferModal.tsx must not reference setLoading');
+  assert.ok(!/\bconst\s+\[\s*error\b/.test(src), 'HarvestTransferModal.tsx must not declare own error state');
+  assert.ok(!/\bsetError\s*\(/.test(src.replace(/modalState\.setError\s*\(/g, '')), 'HarvestTransferModal.tsx must not declare/call standalone setError');
+  assert.ok(!/\balert\(/.test(src), 'HarvestTransferModal.tsx must have zero alert( calls');
+});
+
+check("49. HarvestTransferModal keeps throw new Error('Destination Unit ID is required when transferring to a unit') verbatim INSIDE modalState.submit(", () => {
+  const src = fs.readFileSync(harvestTransferModalPath, 'utf8');
+  const submitStart = src.indexOf('modalState.submit(');
+  assert.ok(submitStart !== -1, 'Missing modalState.submit(');
+  const submitEnd = src.indexOf("'Failed to record stock transfer'", submitStart);
+  assert.ok(submitEnd !== -1, "Missing 'Failed to record stock transfer' fallback");
+  const submitBlock = src.slice(submitStart, submitEnd);
+  assert.ok(
+    submitBlock.includes("throw new Error('Destination Unit ID is required when transferring to a unit');"),
+    'Missing verbatim throw inside modalState.submit('
+  );
+});
+
+check("50. HarvestTransferModal calls modalState.submit( with fallback 'Failed to record stock transfer', base fields, conditional branches, await recordStockTransfer, synchronous onSuccess(res), and onClose()", () => {
+  const src = fs.readFileSync(harvestTransferModalPath, 'utf8');
+  const submitStart = src.indexOf('modalState.submit(');
+  assert.ok(submitStart !== -1, 'Missing modalState.submit(');
+  const submitBlock = src.slice(submitStart, src.indexOf("'Failed to record stock transfer'", submitStart) + 40);
+  assert.ok(submitBlock.includes("'Failed to record stock transfer'"), "Missing 'Failed to record stock transfer' fallback");
+  const expectedOrder = [
+    'appliance_id: candidate.appliance_id || candidate.id,',
+    'destination_type: destType,',
+    "transferred_by: transferredBy.trim() || 'Jose (Tech)',",
+    'notes: notes.trim() || `Harvested from vacant unit ${candidate.unit_number} (${candidate.building_name})`,',
+    "if (destType === 'unit') {",
+    'payload.destination_unit_id = parseInt(destUnitId, 10);',
+    'payload.destination_building_id = parseInt(destBuildingId, 10);',
+    'payload.destination_stockpile_id = parseInt(destStockpileId, 10);',
+    'payload.ticket_id = parseInt(ticketId.trim(), 10);',
+    'const res = await apiClient.recordStockTransfer(payload);',
+    'onSuccess(res);',
+    'onClose();',
+  ];
+  let lastIdx = -1;
+  for (const token of expectedOrder) {
+    const idx = submitBlock.indexOf(token, lastIdx + 1);
+    assert.ok(idx !== -1, `Missing or out-of-order token in submit block: ${token}`);
+    lastIdx = idx;
+  }
+  assert.ok(!/await\s+onSuccess\(/.test(submitBlock), 'onSuccess(res) must remain synchronous (not awaited)');
+});
+
+check('51. HarvestTransferModal renders <ModalError message={modalState.error} /> before button row and uses modalState.submitting', () => {
+  const src = fs.readFileSync(harvestTransferModalPath, 'utf8');
+  const errIdx = src.indexOf('<ModalError message={modalState.error} />');
+  const btnRowIdx = src.indexOf('<div className="flex gap-2 pt-2">');
+  assert.ok(errIdx !== -1, 'Missing <ModalError message={modalState.error} />');
+  assert.ok(btnRowIdx !== -1, 'Missing button row <div className="flex gap-2 pt-2">');
+  assert.ok(errIdx < btnRowIdx, '<ModalError message={modalState.error} /> must appear before button row');
+  assert.ok(src.includes('disabled={modalState.submitting}'), 'Submit button missing disabled={modalState.submitting}');
+  assert.ok(
+    src.includes("{modalState.submitting ? 'Recording...' : 'Confirm Stock Transfer'}"),
+    "Submit button missing {modalState.submitting ? 'Recording...' : 'Confirm Stock Transfer'}"
+  );
+});
+
+check('52. GUARD: PartsView still renders HarvestTransferModal conditionally on activeCandidateForTransfer with isOpen={true} and NO harvestModal hook', () => {
+  const src = fs.readFileSync(partsViewPath, 'utf8');
+  assert.ok(src.includes('{activeCandidateForTransfer && ('), 'PartsView.tsx missing {activeCandidateForTransfer && (');
+  assert.ok(src.includes('isOpen={true}'), 'PartsView.tsx missing isOpen={true} on HarvestTransferModal');
+  assert.ok(src.includes('onClose={() => setActiveCandidateForTransfer(null)}'), 'PartsView.tsx missing onClose={() => setActiveCandidateForTransfer(null)}');
+  assert.ok(!/\bharvestModal\b/.test(src), 'PartsView.tsx must not declare harvestModal');
+});
+
+check('53. GUARD: HarvestTransferModal.tsx still takes isOpen: boolean and returns null when closed', () => {
+  const src = fs.readFileSync(harvestTransferModalPath, 'utf8');
+  assert.ok(/\bisOpen:\s*boolean\b/.test(src), 'HarvestTransferModal.tsx missing isOpen: boolean prop');
+  assert.ok(src.includes('if (!isOpen) return null;'), 'HarvestTransferModal.tsx missing if (!isOpen) return null;');
 });
 
 console.log(`\nuseModalState Tests: ${passes} Passed, ${failures} Failed`);

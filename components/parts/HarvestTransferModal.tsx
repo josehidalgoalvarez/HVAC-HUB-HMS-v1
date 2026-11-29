@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { apiClient } from '../../src/api/client';
+import { useModalState } from '../../hooks/useModalState';
 import type { HarvestCandidate, Stockpile } from '../../types/domain';
 import { Modal } from '../ui/Modal';
 import Button from '../ui/Button';
 import { Textarea, Field } from '../common/FormFields';
+import { ModalError } from '../common/ModalError';
 
 interface HarvestTransferModalProps {
   candidate: HarvestCandidate;
@@ -29,17 +31,14 @@ export const HarvestTransferModal: React.FC<HarvestTransferModalProps> = ({
   const [ticketId, setTicketId] = useState<string>('');
   const [transferredBy, setTransferredBy] = useState<string>('Jose (Tech)');
   const [notes, setNotes] = useState<string>('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const modalState = useModalState();
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
-    setLoading(true);
 
-    try {
+    await modalState.submit(async () => {
       const payload: any = {
         appliance_id: candidate.appliance_id || candidate.id,
         destination_type: destType,
@@ -68,11 +67,7 @@ export const HarvestTransferModal: React.FC<HarvestTransferModalProps> = ({
       const res = await apiClient.recordStockTransfer(payload);
       onSuccess(res);
       onClose();
-    } catch (err: any) {
-      setError(err.message || 'Failed to record stock transfer');
-    } finally {
-      setLoading(false);
-    }
+    }, 'Failed to record stock transfer');
   };
 
   return (
@@ -122,11 +117,7 @@ export const HarvestTransferModal: React.FC<HarvestTransferModalProps> = ({
           </p>
         </div>
 
-        {error && (
-          <div className="p-2.5 rounded-xl bg-red-100 text-red-900 border border-red-200 text-xs font-semibold">
-            {error}
-          </div>
-        )}
+        <ModalError message={modalState.error} />
 
         {/* Destination Type Selector */}
         <div>
@@ -263,9 +254,9 @@ export const HarvestTransferModal: React.FC<HarvestTransferModalProps> = ({
             type="submit"
             variant="primary"
             className="flex-1 min-h-[44px] py-2 font-bold bg-emerald-600 hover:bg-emerald-700 shadow-sm"
-            disabled={loading}
+            disabled={modalState.submitting}
           >
-            {loading ? 'Recording...' : 'Confirm Stock Transfer'}
+            {modalState.submitting ? 'Recording...' : 'Confirm Stock Transfer'}
           </Button>
         </div>
       </form>
