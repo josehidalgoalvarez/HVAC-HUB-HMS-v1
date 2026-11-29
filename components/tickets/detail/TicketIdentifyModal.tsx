@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { apiClient } from '../../../src/api/client';
+import { useModalState } from '../../../hooks/useModalState';
 import { Modal } from '../../ui/Modal';
 import Button from '../../ui/Button';
 import { Textarea, Field } from '../../common/FormFields';
+import { ModalError } from '../../common/ModalError';
 
 interface TicketIdentifyModalProps {
   ticketId: string;
@@ -17,16 +19,15 @@ export const TicketIdentifyModal: React.FC<TicketIdentifyModalProps> = ({
   onClose,
   onSaved,
 }) => {
+  const modalState = useModalState();
   const [appliancePhotoUrl, setAppliancePhotoUrl] = useState('');
   const [ratingPlateUrl, setRatingPlateUrl] = useState('');
   const [manualUrl, setManualUrl] = useState('');
   const [identifyNotes, setIdentifyNotes] = useState('');
-  const [identifySaving, setIdentifySaving] = useState(false);
 
   const handleIdentifyAppliance = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      setIdentifySaving(true);
+    await modalState.submit(async () => {
       await apiClient.appendTicketTimeline(ticketId, {
         event_type: 'appliance_identified',
         actor: 'Jose (Tech)',
@@ -43,11 +44,7 @@ export const TicketIdentifyModal: React.FC<TicketIdentifyModalProps> = ({
       setManualUrl('');
       setIdentifyNotes('');
       await onSaved();
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to identify appliance');
-    } finally {
-      setIdentifySaving(false);
-    }
+    }, 'Failed to identify appliance');
   };
 
   if (!open) return null;
@@ -119,6 +116,8 @@ export const TicketIdentifyModal: React.FC<TicketIdentifyModalProps> = ({
               </Field>
             </div>
 
+            <ModalError message={modalState.error} />
+
             <div className="flex gap-2 pt-2">
               <Button
                 type="button"
@@ -132,9 +131,9 @@ export const TicketIdentifyModal: React.FC<TicketIdentifyModalProps> = ({
                 type="submit"
                 variant="primary"
                 className="flex-1 min-h-[44px] py-2 text-xs font-bold shadow-sm"
-                disabled={identifySaving}
+                disabled={modalState.submitting}
               >
-                {identifySaving ? 'Saving...' : 'Record to Timeline'}
+                {modalState.submitting ? 'Saving...' : 'Record to Timeline'}
               </Button>
             </div>
           </form>

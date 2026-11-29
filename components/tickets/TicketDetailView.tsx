@@ -64,7 +64,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
   const orderPartModal = useModalState();
 
   // Appliance Identification Modal State
-  const [isIdentifyOpen, setIsIdentifyOpen] = useState(false);
+  const identifyModal = useModalState();
 
   // Work Exposure & Rain Signal State
 
@@ -224,7 +224,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
         onEdit={() => setIsEditModalOpen(true)}
         onLogVisit={visitModal.open}
         onOrderPart={orderPartModal.open}
-        onIdentify={() => setIsIdentifyOpen(true)}
+        onIdentify={identifyModal.open}
         onPruned={loadTicketData}
       />
       {/* Primary Details Card */}
@@ -344,7 +344,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
       <TicketEditModal ticket={ticket} unitAppliances={unitAppliances} open={isEditModalOpen} onClose={() => setIsEditModalOpen(false)} onSaved={loadTicketData} />
       <TicketVisitModal ticketId={ticketId} noticeNeeded={ticket.notice_needed} noticeSentAt={ticket.notice_sent_at} open={visitModal.isOpen} onClose={visitModal.close} onSaved={loadTicketData} />
       <TicketOrderPartModal ticketId={ticketId} open={orderPartModal.isOpen} onClose={orderPartModal.close} onSaved={loadTicketData} />
-      <TicketIdentifyModal ticketId={ticketId} open={isIdentifyOpen} onClose={() => setIsIdentifyOpen(false)} onSaved={loadTicketData} />
+      <TicketIdentifyModal ticketId={ticketId} open={identifyModal.isOpen} onClose={identifyModal.close} onSaved={loadTicketData} />
 
       {/* Add Child Ticket Modal */}
 

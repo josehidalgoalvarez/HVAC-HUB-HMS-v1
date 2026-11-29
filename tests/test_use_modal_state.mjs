@@ -7,6 +7,7 @@ const modalErrorPath = path.resolve('components/common/ModalError.tsx');
 const detailViewPath = path.resolve('components/tickets/TicketDetailView.tsx');
 const visitModalPath = path.resolve('components/tickets/detail/TicketVisitModal.tsx');
 const orderPartModalPath = path.resolve('components/tickets/detail/TicketOrderPartModal.tsx');
+const identifyModalPath = path.resolve('components/tickets/detail/TicketIdentifyModal.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -113,11 +114,12 @@ check('9. GUARD: TicketVisitModal.tsx still takes open prop and returns null whe
   assert.ok(src.includes('if (!open) return null;'), 'TicketVisitModal.tsx missing if (!open) return null;');
 });
 
-check('10. GUARD: TicketDetailView.tsx keeps only isIdentifyOpen and isEditModalOpen with useState(false) (no isOrderPartOpen)', () => {
+check('10. GUARD: TicketDetailView.tsx keeps only isEditModalOpen with useState(false) (no isOrderPartOpen / isIdentifyOpen)', () => {
   const src = fs.readFileSync(detailViewPath, 'utf8');
   assert.ok(!/\bisOrderPartOpen\b/.test(src), 'TicketDetailView.tsx must not reference isOrderPartOpen');
   assert.ok(!/\bsetIsOrderPartOpen\b/.test(src), 'TicketDetailView.tsx must not reference setIsOrderPartOpen');
-  assert.ok(src.includes('const [isIdentifyOpen, setIsIdentifyOpen] = useState(false);'), 'Missing isIdentifyOpen useState(false)');
+  assert.ok(!/\bisIdentifyOpen\b/.test(src), 'TicketDetailView.tsx must not reference isIdentifyOpen');
+  assert.ok(!/\bsetIsIdentifyOpen\b/.test(src), 'TicketDetailView.tsx must not reference setIsIdentifyOpen');
   assert.ok(src.includes('const [isEditModalOpen, setIsEditModalOpen] = useState(false);'), 'Missing isEditModalOpen useState(false)');
 });
 
@@ -228,6 +230,74 @@ check('17. GUARD: TicketOrderPartModal.tsx still takes open: boolean and returns
   const src = fs.readFileSync(orderPartModalPath, 'utf8');
   assert.ok(/\bopen:\s*boolean\b/.test(src), 'TicketOrderPartModal.tsx missing open: boolean prop');
   assert.ok(src.includes('if (!open) return null;'), 'TicketOrderPartModal.tsx missing if (!open) return null;');
+});
+
+check('18. TicketIdentifyModal.tsx imports useModalState and ModalError, declares modalState = useModalState(), and has NO alert( / identifySaving / setIdentifySaving', () => {
+  const src = fs.readFileSync(identifyModalPath, 'utf8');
+  assert.ok(
+    /import\s*\{[^}]*\buseModalState\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/\.\.\/hooks\/useModalState['"]/.test(src),
+    'TicketIdentifyModal.tsx does not import useModalState'
+  );
+  assert.ok(
+    /import\s*\{[^}]*\bModalError\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/common\/ModalError['"]/.test(src),
+    'TicketIdentifyModal.tsx does not import ModalError'
+  );
+  assert.ok(/const\s+modalState\s*=\s*useModalState\(\)/.test(src), 'Missing const modalState = useModalState()');
+  assert.ok(!/\balert\(/.test(src), 'TicketIdentifyModal.tsx must have zero alert( calls');
+  assert.ok(!/\bidentifySaving\b/.test(src), 'TicketIdentifyModal.tsx must not reference identifySaving');
+  assert.ok(!/\bsetIdentifySaving\b/.test(src), 'TicketIdentifyModal.tsx must not reference setIdentifySaving');
+});
+
+check("19. TicketIdentifyModal calls modalState.submit( with fallback 'Failed to identify appliance', appendTicketTimeline, onClose(), 4 field resets, and await onSaved()", () => {
+  const src = fs.readFileSync(identifyModalPath, 'utf8');
+  const submitStart = src.indexOf('modalState.submit(');
+  assert.ok(submitStart !== -1, 'Missing modalState.submit(');
+  const submitBlock = src.slice(submitStart, src.indexOf("'Failed to identify appliance'", submitStart) + 40);
+  assert.ok(submitBlock.includes("'Failed to identify appliance'"), "Missing 'Failed to identify appliance' fallback");
+  const expectedOrder = [
+    'apiClient.appendTicketTimeline(ticketId, {',
+    "event_type: 'appliance_identified'",
+    'onClose();',
+    "setAppliancePhotoUrl('');",
+    "setRatingPlateUrl('');",
+    "setManualUrl('');",
+    "setIdentifyNotes('');",
+    'await onSaved();',
+  ];
+  let lastIdx = -1;
+  for (const token of expectedOrder) {
+    const idx = submitBlock.indexOf(token, lastIdx + 1);
+    assert.ok(idx !== -1, `Missing or out-of-order token in submit block: ${token}`);
+    lastIdx = idx;
+  }
+});
+
+check('20. TicketIdentifyModal renders <ModalError message={modalState.error} /> before button row and uses modalState.submitting', () => {
+  const src = fs.readFileSync(identifyModalPath, 'utf8');
+  const errIdx = src.indexOf('<ModalError message={modalState.error} />');
+  const btnRowIdx = src.indexOf('<div className="flex gap-2 pt-2">');
+  assert.ok(errIdx !== -1, 'Missing <ModalError message={modalState.error} />');
+  assert.ok(btnRowIdx !== -1, 'Missing button row <div className="flex gap-2 pt-2">');
+  assert.ok(errIdx < btnRowIdx, '<ModalError message={modalState.error} /> must appear before button row');
+  assert.ok(src.includes('disabled={modalState.submitting}'), 'Submit button missing disabled={modalState.submitting}');
+  assert.ok(
+    src.includes("{modalState.submitting ? 'Saving...' : 'Record to Timeline'}"),
+    "Submit button missing {modalState.submitting ? 'Saving...' : 'Record to Timeline'}"
+  );
+});
+
+check('21. TicketDetailView.tsx passes open={identifyModal.isOpen}, onClose={identifyModal.close}, and onIdentify={identifyModal.open}', () => {
+  const src = fs.readFileSync(detailViewPath, 'utf8');
+  assert.ok(src.includes('const identifyModal = useModalState();'), 'Missing const identifyModal = useModalState()');
+  assert.ok(src.includes('onIdentify={identifyModal.open}'), 'Missing onIdentify={identifyModal.open}');
+  assert.ok(src.includes('open={identifyModal.isOpen}'), 'Missing open={identifyModal.isOpen}');
+  assert.ok(src.includes('onClose={identifyModal.close}'), 'Missing onClose={identifyModal.close}');
+});
+
+check('22. GUARD: TicketIdentifyModal.tsx still takes open: boolean and returns null when closed', () => {
+  const src = fs.readFileSync(identifyModalPath, 'utf8');
+  assert.ok(/\bopen:\s*boolean\b/.test(src), 'TicketIdentifyModal.tsx missing open: boolean prop');
+  assert.ok(src.includes('if (!open) return null;'), 'TicketIdentifyModal.tsx missing if (!open) return null;');
 });
 
 console.log(`\nuseModalState Tests: ${passes} Passed, ${failures} Failed`);
