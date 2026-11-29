@@ -8,6 +8,7 @@ const detailViewPath = path.resolve('components/tickets/TicketDetailView.tsx');
 const visitModalPath = path.resolve('components/tickets/detail/TicketVisitModal.tsx');
 const orderPartModalPath = path.resolve('components/tickets/detail/TicketOrderPartModal.tsx');
 const identifyModalPath = path.resolve('components/tickets/detail/TicketIdentifyModal.tsx');
+const editModalPath = path.resolve('components/tickets/detail/TicketEditModal.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -114,13 +115,16 @@ check('9. GUARD: TicketVisitModal.tsx still takes open prop and returns null whe
   assert.ok(src.includes('if (!open) return null;'), 'TicketVisitModal.tsx missing if (!open) return null;');
 });
 
-check('10. GUARD: TicketDetailView.tsx keeps only isEditModalOpen with useState(false) (no isOrderPartOpen / isIdentifyOpen)', () => {
+check('10. GUARD: TicketDetailView.tsx declares NO isEditModalOpen / setIsEditModalOpen (and still no isOrderPartOpen / isIdentifyOpen / isLogVisitOpen)', () => {
   const src = fs.readFileSync(detailViewPath, 'utf8');
+  assert.ok(!/\bisLogVisitOpen\b/.test(src), 'TicketDetailView.tsx must not reference isLogVisitOpen');
+  assert.ok(!/\bsetIsLogVisitOpen\b/.test(src), 'TicketDetailView.tsx must not reference setIsLogVisitOpen');
   assert.ok(!/\bisOrderPartOpen\b/.test(src), 'TicketDetailView.tsx must not reference isOrderPartOpen');
   assert.ok(!/\bsetIsOrderPartOpen\b/.test(src), 'TicketDetailView.tsx must not reference setIsOrderPartOpen');
   assert.ok(!/\bisIdentifyOpen\b/.test(src), 'TicketDetailView.tsx must not reference isIdentifyOpen');
   assert.ok(!/\bsetIsIdentifyOpen\b/.test(src), 'TicketDetailView.tsx must not reference setIsIdentifyOpen');
-  assert.ok(src.includes('const [isEditModalOpen, setIsEditModalOpen] = useState(false);'), 'Missing isEditModalOpen useState(false)');
+  assert.ok(!/\bisEditModalOpen\b/.test(src), 'TicketDetailView.tsx must not reference isEditModalOpen');
+  assert.ok(!/\bsetIsEditModalOpen\b/.test(src), 'TicketDetailView.tsx must not reference setIsEditModalOpen');
 });
 
 check('11. components/common/ModalError.tsx exists, exports ModalError, contains exact banner string, and renders only when message is truthy', () => {
@@ -298,6 +302,100 @@ check('22. GUARD: TicketIdentifyModal.tsx still takes open: boolean and returns 
   const src = fs.readFileSync(identifyModalPath, 'utf8');
   assert.ok(/\bopen:\s*boolean\b/.test(src), 'TicketIdentifyModal.tsx missing open: boolean prop');
   assert.ok(src.includes('if (!open) return null;'), 'TicketIdentifyModal.tsx missing if (!open) return null;');
+});
+
+check('23. TicketEditModal.tsx imports useModalState and ModalError, declares modalState = useModalState(), and has NO alert( / editSaving / setEditSaving', () => {
+  const src = fs.readFileSync(editModalPath, 'utf8');
+  assert.ok(
+    /import\s*\{[^}]*\buseModalState\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/\.\.\/hooks\/useModalState['"]/.test(src),
+    'TicketEditModal.tsx does not import useModalState'
+  );
+  assert.ok(
+    /import\s*\{[^}]*\bModalError\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/common\/ModalError['"]/.test(src),
+    'TicketEditModal.tsx does not import ModalError'
+  );
+  assert.ok(/const\s+modalState\s*=\s*useModalState\(\)/.test(src), 'Missing const modalState = useModalState()');
+  assert.ok(!/\balert\(/.test(src), 'TicketEditModal.tsx must have zero alert( calls');
+  assert.ok(!/\beditSaving\b/.test(src), 'TicketEditModal.tsx must not reference editSaving');
+  assert.ok(!/\bsetEditSaving\b/.test(src), 'TicketEditModal.tsx must not reference setEditSaving');
+});
+
+check("24. TicketEditModal validation uses modalState.setError with blocker message verbatim and early returns before modalState.submit(", () => {
+  const src = fs.readFileSync(editModalPath, 'utf8');
+  const msg = "modalState.setError('A blocker reason is strictly required when setting a ticket to Blocked.');";
+  const idxMsg = src.indexOf(msg);
+  const idxSubmit = src.indexOf('modalState.submit(');
+  assert.ok(idxMsg !== -1, 'Missing modalState.setError for blocked reason');
+  assert.ok(idxSubmit !== -1, 'Missing modalState.submit(');
+  assert.ok(idxMsg < idxSubmit, 'Blocker validation setError must precede modalState.submit(');
+  assert.ok(
+    /modalState\.setError\('A blocker reason is strictly required when setting a ticket to Blocked\.'\);\s*return;/.test(src),
+    'Missing early return after blocker validation setError'
+  );
+});
+
+check("25. TicketEditModal calls modalState.submit( with fallback 'Failed to save changes', verbatim 12-field payload order, await onSaved() before onClose(), and useEffect re-init", () => {
+  const src = fs.readFileSync(editModalPath, 'utf8');
+  const submitStart = src.indexOf('modalState.submit(');
+  assert.ok(submitStart !== -1, 'Missing modalState.submit(');
+  const submitBlock = src.slice(submitStart, src.indexOf("'Failed to save changes'", submitStart) + 35);
+  assert.ok(submitBlock.includes("'Failed to save changes'"), "Missing 'Failed to save changes' fallback");
+  const expectedOrder = [
+    'title:',
+    'wo_number:',
+    'priority:',
+    'status:',
+    'closed_by_party:',
+    'verified_scope:',
+    'blocker_reason:',
+    'blocked_reason:',
+    'work_exposure:',
+    'exterior_work:',
+    'appliance_id:',
+    'reason:',
+    'await apiClient.updateTicket(ticket.id, payload);',
+    'await onSaved();',
+    'onClose();',
+  ];
+  let lastIdx = -1;
+  for (const token of expectedOrder) {
+    const idx = submitBlock.indexOf(token, lastIdx + 1);
+    assert.ok(idx !== -1, `Missing or out-of-order token in submit block: ${token}`);
+    lastIdx = idx;
+  }
+  assert.ok(
+    /useEffect\(\(\)\s*=>\s*\{\s*if\s*\(open\)\s*\{\s*openEditModal\(\);/.test(src),
+    'TicketEditModal.tsx must preserve useEffect(() => { if (open) { openEditModal(); } }, [open])'
+  );
+});
+
+check("26. TicketEditModal renders <ModalError message={modalState.error} /> before button row and uses modalState.submitting", () => {
+  const src = fs.readFileSync(editModalPath, 'utf8');
+  const errIdx = src.indexOf('<ModalError message={modalState.error} />');
+  const btnRowIdx = src.indexOf('<div className="flex gap-2 pt-2">');
+  assert.ok(errIdx !== -1, 'Missing <ModalError message={modalState.error} />');
+  assert.ok(btnRowIdx !== -1, 'Missing button row <div className="flex gap-2 pt-2">');
+  assert.ok(errIdx < btnRowIdx, '<ModalError message={modalState.error} /> must appear before button row');
+  assert.ok(src.includes('disabled={modalState.submitting}'), 'Submit button missing disabled={modalState.submitting}');
+  assert.ok(
+    src.includes("{modalState.submitting ? 'Saving...' : 'Save & Log Correction'}"),
+    "Submit button missing {modalState.submitting ? 'Saving...' : 'Save & Log Correction'}"
+  );
+});
+
+check('27. TicketDetailView.tsx declares editModal = useModalState(), passes open/onClose, and uses editModal.open at both opener sites', () => {
+  const src = fs.readFileSync(detailViewPath, 'utf8');
+  assert.ok(src.includes('const editModal = useModalState();'), 'Missing const editModal = useModalState()');
+  assert.ok(src.includes('open={editModal.isOpen}'), 'Missing open={editModal.isOpen}');
+  assert.ok(src.includes('onClose={editModal.close}'), 'Missing onClose={editModal.close}');
+  const openerMatches = src.match(/\{editModal\.open\}/g) || [];
+  assert.equal(openerMatches.length, 2, `Expected 2 {editModal.open} opener occurrences, got ${openerMatches.length}`);
+});
+
+check('28. GUARD: TicketEditModal.tsx still takes open: boolean and returns null when closed', () => {
+  const src = fs.readFileSync(editModalPath, 'utf8');
+  assert.ok(/\bopen:\s*boolean\b/.test(src), 'TicketEditModal.tsx missing open: boolean prop');
+  assert.ok(src.includes('if (!open) return null;'), 'TicketEditModal.tsx missing if (!open) return null;');
 });
 
 console.log(`\nuseModalState Tests: ${passes} Passed, ${failures} Failed`);

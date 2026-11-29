@@ -70,7 +70,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
 
   // Edit Modal State
   const { units, getUnitAppliances } = useData();
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const editModal = useModalState();
 
   // Add Child Modal State
 
@@ -221,7 +221,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
         onBack={onBack}
         onRunSop={onRunSop}
         onTicketChange={(next) => setTicket(next)}
-        onEdit={() => setIsEditModalOpen(true)}
+        onEdit={editModal.open}
         onLogVisit={visitModal.open}
         onOrderPart={orderPartModal.open}
         onIdentify={identifyModal.open}
@@ -276,7 +276,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
           <div className="p-3 bg-gray-50 dark:bg-gray-900 rounded-xl border border-dashed border-gray-200 dark:border-gray-800 flex items-center justify-between">
             <span className="text-xs text-gray-400 italic">No verified scope recorded yet.</span>
             <button
-              onClick={() => setIsEditModalOpen(true)}
+              onClick={editModal.open}
               className="text-xs font-bold text-primary hover:underline"
             >
               + Confirm Scope
@@ -341,7 +341,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
       <TicketCorrectionsSection corrections={corrections} />
 
       {/* Edit Field Modal */}
-      <TicketEditModal ticket={ticket} unitAppliances={unitAppliances} open={isEditModalOpen} onClose={() => setIsEditModalOpen(false)} onSaved={loadTicketData} />
+      <TicketEditModal ticket={ticket} unitAppliances={unitAppliances} open={editModal.isOpen} onClose={editModal.close} onSaved={loadTicketData} />
       <TicketVisitModal ticketId={ticketId} noticeNeeded={ticket.notice_needed} noticeSentAt={ticket.notice_sent_at} open={visitModal.isOpen} onClose={visitModal.close} onSaved={loadTicketData} />
       <TicketOrderPartModal ticketId={ticketId} open={orderPartModal.isOpen} onClose={orderPartModal.close} onSaved={loadTicketData} />
       <TicketIdentifyModal ticketId={ticketId} open={identifyModal.isOpen} onClose={identifyModal.close} onSaved={loadTicketData} />

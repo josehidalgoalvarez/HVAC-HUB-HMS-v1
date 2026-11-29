@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Ticket, TicketState, TicketPriority, ClosedByParty, Appliance } from '../../../types/domain';
 import { apiClient } from '../../../src/api/client';
+import { useModalState } from '../../../hooks/useModalState';
 import { Modal } from '../../ui/Modal';
 import Button from '../../ui/Button';
 import { TextInput, Select, Textarea, Field } from '../../common/FormFields';
+import { ModalError } from '../../common/ModalError';
 
 interface TicketEditModalProps {
   ticket: Ticket;
@@ -20,6 +22,7 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
   onClose,
   onSaved,
 }) => {
+  const modalState = useModalState();
   const [editTitle, setEditTitle] = useState('');
   const [editWoNumber, setEditWoNumber] = useState('');
   const [editPriority, setEditPriority] = useState<TicketPriority>('medium');
@@ -30,7 +33,6 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
   const [editExposure, setEditExposure] = useState<'indoor' | 'exterior' | 'exterior_ladder'>('indoor');
   const [editApplianceId, setEditApplianceId] = useState<string | number | null>(null);
   const [editReason, setEditReason] = useState('');
-  const [editSaving, setEditSaving] = useState(false);
 
   const openEditModal = () => {
     if (!ticket) return;
@@ -56,14 +58,12 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ticket) return;
-    setEditSaving(true);
     if (editState === 'blocked' && !editBlocker.trim()) {
-      alert('A blocker reason is strictly required when setting a ticket to Blocked.');
-      setEditSaving(false);
+      modalState.setError('A blocker reason is strictly required when setting a ticket to Blocked.');
       return;
     }
 
-    try {
+    await modalState.submit(async () => {
       const payload: Partial<Ticket> & { reason: string } = {
         title: editTitle.trim(),
         wo_number: editWoNumber.trim() || null,
@@ -82,11 +82,7 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
       await apiClient.updateTicket(ticket.id, payload);
       await onSaved();
       onClose();
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to save changes');
-    } finally {
-      setEditSaving(false);
-    }
+    }, 'Failed to save changes');
   };
 
   if (!open) return null;
@@ -341,6 +337,8 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
               </span>
             </div>
 
+            <ModalError message={modalState.error} />
+
             <div className="flex gap-2 pt-2">
               <Button
                 type="button"
@@ -354,9 +352,9 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
                 type="submit"
                 variant="primary"
                 className="flex-1 py-2.5 text-xs shadow-md"
-                disabled={editSaving}
+                disabled={modalState.submitting}
               >
-                {editSaving ? 'Saving...' : 'Save & Log Correction'}
+                {modalState.submitting ? 'Saving...' : 'Save & Log Correction'}
               </Button>
             </div>
           </form>
