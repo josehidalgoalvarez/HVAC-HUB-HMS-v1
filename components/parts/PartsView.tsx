@@ -41,7 +41,7 @@ export const PartsView: React.FC<PartsViewProps> = ({
   const [initialPartUsageMode, setInitialPartUsageMode] = useState<'use' | 'restock'>('use');
   const [activeCandidateForTransfer, setActiveCandidateForTransfer] = useState<HarvestCandidate | null>(null);
   const addPartModal = useModalState();
-  const [isTransferStockOpen, setIsTransferStockOpen] = useState(false);
+  const transferModal = useModalState();
 
   const loadPartsData = async () => {
     try {
@@ -205,7 +205,7 @@ export const PartsView: React.FC<PartsViewProps> = ({
 
           <button
             id="transfer-stock-btn"
-            onClick={() => setIsTransferStockOpen(true)}
+            onClick={transferModal.open}
             className="flex-1 sm:flex-none min-h-[44px] px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 border border-gray-200 dark:border-gray-700 active:scale-95 transition-all"
             title="Transfer Stock Between Stockpiles"
           >
@@ -334,10 +334,10 @@ export const PartsView: React.FC<PartsViewProps> = ({
 
       {/* Stockpile Transfer Modal */}
       <StockTransferModal
-        isOpen={isTransferStockOpen}
+        isOpen={transferModal.isOpen}
         parts={parts}
         stockpiles={stockpiles}
-        onClose={() => setIsTransferStockOpen(false)}
+        onClose={transferModal.close}
         onSuccess={(result) => {
           loadPartsData();
           setFlashMsg({

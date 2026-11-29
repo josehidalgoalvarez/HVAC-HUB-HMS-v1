@@ -41,7 +41,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
   const [flashMsg, setFlashMsg] = useState<{ text: string; type: 'success' | 'warning' } | null>(null);
 
   // Modals state
-  const [isTransferOpen, setIsTransferOpen] = useState(false);
+  const transferModal = useModalState();
   const addPartModal = useModalState();
   const [activePartForUsage, setActivePartForUsage] = useState<PartRecord | null>(null);
   const [initialUsageMode, setInitialUsageMode] = useState<'use' | 'restock'>('use');
@@ -415,7 +415,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
   };
 
   const handleTransferSuccess = async () => {
-    setIsTransferOpen(false);
+    transferModal.close();
     setFlashMsg({
       text: 'Stock transfer completed successfully!',
       type: 'success',
@@ -626,7 +626,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
           <span>Add Part Here</span>
         </button>
         <button
-          onClick={() => setIsTransferOpen(true)}
+          onClick={transferModal.open}
           className="flex-1 min-h-[44px] px-3.5 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 border border-gray-200 dark:border-gray-700 active:scale-95 transition-all"
         >
           <span aria-hidden="true" className="material-symbols-outlined text-[18px] text-primary">move_down</span>
@@ -716,7 +716,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
                 </button>
                 {allParts.length > 0 && (
                   <button
-                    onClick={() => setIsTransferOpen(true)}
+                    onClick={transferModal.open}
                     className="min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 text-brand-black dark:text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 border border-gray-200 dark:border-gray-700 active:scale-95 transition-all"
                   >
                     <span aria-hidden="true" className="material-symbols-outlined text-[16px] text-primary">move_down</span>
@@ -865,9 +865,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
                     </button>
 
                     <button
-                      onClick={() => {
-                        setIsTransferOpen(true);
-                      }}
+                      onClick={transferModal.open}
                       className="min-h-[44px] px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95"
                       title="Transfer Stock"
                       aria-label="Transfer Stock"
@@ -1151,13 +1149,13 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
       </div>
 
       {/* Modals Reuse */}
-      {isTransferOpen && (
+      {transferModal.isOpen && (
         <StockTransferModal
-          isOpen={isTransferOpen}
+          isOpen={transferModal.isOpen}
           parts={allParts}
           stockpiles={allStockpiles}
           initialSourceStockpileId={stockpileId}
-          onClose={() => setIsTransferOpen(false)}
+          onClose={transferModal.close}
           onSuccess={handleTransferSuccess}
         />
       )}

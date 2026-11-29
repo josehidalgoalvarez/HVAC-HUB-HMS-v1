@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { apiClient } from '../../src/api/client';
+import { useModalState } from '../../hooks/useModalState';
 import type { PartRecord, Stockpile, StockTransfer } from '../../types/domain';
 import { Modal } from '../ui/Modal';
 import Button from '../ui/Button';
 import { Textarea, Field } from '../common/FormFields';
+import { ModalError } from '../common/ModalError';
 
 interface StockTransferModalProps {
   parts: PartRecord[];
@@ -40,8 +42,7 @@ export const StockTransferModal: React.FC<StockTransferModalProps> = ({
   const [transferredBy, setTransferredBy] = useState<string>('Jose (Tech)');
   const [notes, setNotes] = useState<string>('');
   const [ticketId, setTicketId] = useState<string>('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const modalState = useModalState();
 
   if (!isOpen) return null;
 
@@ -53,30 +54,28 @@ export const StockTransferModal: React.FC<StockTransferModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
 
     const sId = parseInt(sourceStockpileId, 10);
     const dId = parseInt(destStockpileId, 10);
     const pId = parseInt(selectedPartId, 10);
 
     if (sId === dId) {
-      setError('Source and destination stockpiles cannot be identical');
+      modalState.setError('Source and destination stockpiles cannot be identical');
       return;
     }
 
     const numericQty = typeof quantity === 'number' ? quantity : parseInt(String(quantity), 10);
     if (!numericQty || isNaN(numericQty) || numericQty <= 0) {
-      setError('Quantity must be greater than zero');
+      modalState.setError('Quantity must be greater than zero');
       return;
     }
 
     if (availableQtyAtSource < numericQty) {
-      setError(`Insufficient quantity at source stockpile (${availableQtyAtSource} available, ${numericQty} requested)`);
+      modalState.setError(`Insufficient quantity at source stockpile (${availableQtyAtSource} available, ${numericQty} requested)`);
       return;
     }
 
-    setLoading(true);
-    try {
+    await modalState.submit(async () => {
       const payload: StockTransfer = {
         source_type: 'stockpile',
         source_stockpile_id: sId,
@@ -92,11 +91,7 @@ export const StockTransferModal: React.FC<StockTransferModalProps> = ({
       const res = await apiClient.recordStockTransfer(payload);
       onSuccess(res);
       onClose();
-    } catch (err: any) {
-      setError(err.message || 'Failed to record stock transfer');
-    } finally {
-      setLoading(false);
-    }
+    }, 'Failed to record stock transfer');
   };
 
   return (
@@ -120,11 +115,7 @@ export const StockTransferModal: React.FC<StockTransferModalProps> = ({
       </div>
 
       <form onSubmit={handleSubmit} className="mt-4 space-y-3.5 text-xs">
-        {error && (
-          <div className="p-2.5 rounded-xl bg-red-100 text-red-900 border border-red-200 text-xs font-semibold">
-            {error}
-          </div>
-        )}
+        <ModalError message={modalState.error} />
 
         {/* Part Selection */}
         <div>
@@ -265,9 +256,9 @@ export const StockTransferModal: React.FC<StockTransferModalProps> = ({
             type="submit"
             variant="primary"
             className="flex-1 min-h-[44px] py-2 font-bold bg-primary hover:bg-primary/90 shadow-sm"
-            disabled={loading}
+            disabled={modalState.submitting}
           >
-            {loading ? 'Transferring...' : 'Execute Transfer'}
+            {modalState.submitting ? 'Transferring...' : 'Execute Transfer'}
           </Button>
         </div>
       </form>

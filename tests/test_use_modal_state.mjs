@@ -13,6 +13,7 @@ const logPartUseModalPath = path.resolve('components/parts/LogPartUseModal.tsx')
 const stockpileViewPath = path.resolve('components/parts/StockpileInventoryView.tsx');
 const partsViewPath = path.resolve('components/parts/PartsView.tsx');
 const addPartModalPath = path.resolve('components/parts/AddPartModal.tsx');
+const stockTransferModalPath = path.resolve('components/parts/StockTransferModal.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -600,6 +601,113 @@ check('40. GUARD: AddPartModal.tsx still takes isOpen: boolean and returns null 
   const src = fs.readFileSync(addPartModalPath, 'utf8');
   assert.ok(/\bisOpen:\s*boolean\b/.test(src), 'AddPartModal.tsx missing isOpen: boolean prop');
   assert.ok(src.includes('if (!isOpen) return null;'), 'AddPartModal.tsx missing if (!isOpen) return null;');
+});
+
+check('41. StockTransferModal.tsx imports useModalState and ModalError, declares modalState = useModalState(), and has NO loading / setLoading / own error / alert(', () => {
+  const src = fs.readFileSync(stockTransferModalPath, 'utf8');
+  assert.ok(
+    /import\s*\{[^}]*\buseModalState\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/hooks\/useModalState['"]/.test(src),
+    'StockTransferModal.tsx does not import useModalState'
+  );
+  assert.ok(
+    /import\s*\{[^}]*\bModalError\b[^}]*\}\s*from\s*['"]\.\.\/common\/ModalError['"]/.test(src),
+    'StockTransferModal.tsx does not import ModalError'
+  );
+  assert.ok(/const\s+modalState\s*=\s*useModalState\(\)/.test(src), 'Missing const modalState = useModalState()');
+  assert.ok(!/\bloading\b/.test(src), 'StockTransferModal.tsx must not reference loading');
+  assert.ok(!/\bsetLoading\b/.test(src), 'StockTransferModal.tsx must not reference setLoading');
+  assert.ok(!/\bconst\s+\[\s*error\b/.test(src), 'StockTransferModal.tsx must not declare own error state');
+  assert.ok(!/\bsetError\s*\(/.test(src.replace(/modalState\.setError\s*\(/g, '')), 'StockTransferModal.tsx must not declare/call standalone setError');
+  assert.ok(!/\balert\(/.test(src), 'StockTransferModal.tsx must have zero alert( calls');
+});
+
+check('42. StockTransferModal validation uses modalState.setError with all three messages verbatim and early returns before modalState.submit(', () => {
+  const src = fs.readFileSync(stockTransferModalPath, 'utf8');
+  const err1 = "modalState.setError('Source and destination stockpiles cannot be identical');";
+  const err2 = "modalState.setError('Quantity must be greater than zero');";
+  const err3 = 'modalState.setError(`Insufficient quantity at source stockpile (${availableQtyAtSource} available, ${numericQty} requested)`);';
+  const idx1 = src.indexOf(err1);
+  const idx2 = src.indexOf(err2);
+  const idx3 = src.indexOf(err3);
+  const idxSubmit = src.indexOf('modalState.submit(');
+  assert.ok(idx1 !== -1, 'Missing modalState.setError for identical stockpiles');
+  assert.ok(idx2 !== -1, 'Missing modalState.setError for quantity > 0');
+  assert.ok(idx3 !== -1, 'Missing modalState.setError for insufficient quantity');
+  assert.ok(idxSubmit !== -1, 'Missing modalState.submit(');
+  assert.ok(idx1 < idx2 && idx2 < idx3 && idx3 < idxSubmit, 'All three validation setError calls must precede modalState.submit(');
+});
+
+check("43. StockTransferModal calls modalState.submit( with fallback 'Failed to record stock transfer', 9-field payload order, await apiClient.recordStockTransfer(payload), synchronous onSuccess(res), and onClose()", () => {
+  const src = fs.readFileSync(stockTransferModalPath, 'utf8');
+  const submitStart = src.indexOf('modalState.submit(');
+  assert.ok(submitStart !== -1, 'Missing modalState.submit(');
+  const submitBlock = src.slice(submitStart, src.indexOf("'Failed to record stock transfer'", submitStart) + 40);
+  assert.ok(submitBlock.includes("'Failed to record stock transfer'"), "Missing 'Failed to record stock transfer' fallback");
+  const expectedOrder = [
+    'source_type:',
+    'source_stockpile_id:',
+    'destination_type:',
+    'destination_stockpile_id:',
+    'part_id:',
+    'quantity:',
+    'transferred_by:',
+    'notes:',
+    'ticket_id:',
+    'const res = await apiClient.recordStockTransfer(payload);',
+    'onSuccess(res);',
+    'onClose();',
+  ];
+  let lastIdx = -1;
+  for (const token of expectedOrder) {
+    const idx = submitBlock.indexOf(token, lastIdx + 1);
+    assert.ok(idx !== -1, `Missing or out-of-order token in submit block: ${token}`);
+    lastIdx = idx;
+  }
+  assert.ok(!/await\s+onSuccess\(/.test(submitBlock), 'onSuccess(res) must remain synchronous (not awaited)');
+});
+
+check('44. StockTransferModal renders <ModalError message={modalState.error} /> before button row and uses modalState.submitting', () => {
+  const src = fs.readFileSync(stockTransferModalPath, 'utf8');
+  const errIdx = src.indexOf('<ModalError message={modalState.error} />');
+  const btnRowIdx = src.indexOf('<div className="flex gap-2 pt-2">');
+  assert.ok(errIdx !== -1, 'Missing <ModalError message={modalState.error} />');
+  assert.ok(btnRowIdx !== -1, 'Missing button row <div className="flex gap-2 pt-2">');
+  assert.ok(errIdx < btnRowIdx, '<ModalError message={modalState.error} /> must appear before button row');
+  assert.ok(src.includes('disabled={modalState.submitting}'), 'Submit button missing disabled={modalState.submitting}');
+  assert.ok(
+    src.includes("{modalState.submitting ? 'Transferring...' : 'Execute Transfer'}"),
+    "Submit button missing {modalState.submitting ? 'Transferring...' : 'Execute Transfer'}"
+  );
+});
+
+check('45. StockpileInventoryView declares transferModal = useModalState(), passes isOpen/onClose, uses transferModal.open at all 3 opener sites, and closes in handleTransferSuccess', () => {
+  const src = fs.readFileSync(stockpileViewPath, 'utf8');
+  assert.ok(!/\bisTransferOpen\b/.test(src), 'StockpileInventoryView.tsx must not reference isTransferOpen');
+  assert.ok(!/\bsetIsTransferOpen\b/.test(src), 'StockpileInventoryView.tsx must not reference setIsTransferOpen');
+  assert.ok(src.includes('const transferModal = useModalState();'), 'Missing const transferModal = useModalState()');
+  assert.ok(src.includes('{transferModal.isOpen && ('), 'Missing {transferModal.isOpen && ( wrapper');
+  assert.ok(src.includes('isOpen={transferModal.isOpen}'), 'Missing isOpen={transferModal.isOpen}');
+  assert.ok(src.includes('onClose={transferModal.close}'), 'Missing onClose={transferModal.close}');
+  assert.ok(src.includes('transferModal.close();'), 'Missing transferModal.close(); in handleTransferSuccess');
+  const openerMatches = src.match(/\{transferModal\.open\}/g) || [];
+  assert.equal(openerMatches.length, 3, `Expected 3 {transferModal.open} opener occurrences, got ${openerMatches.length}`);
+});
+
+check('46. PartsView declares transferModal = useModalState(), passes isOpen/onClose, uses transferModal.open at its 1 opener site, and has NO setIsTransferStockOpen', () => {
+  const src = fs.readFileSync(partsViewPath, 'utf8');
+  assert.ok(!/\bisTransferStockOpen\b/.test(src), 'PartsView.tsx must not reference isTransferStockOpen');
+  assert.ok(!/\bsetIsTransferStockOpen\b/.test(src), 'PartsView.tsx must not reference setIsTransferStockOpen');
+  assert.ok(src.includes('const transferModal = useModalState();'), 'Missing const transferModal = useModalState()');
+  assert.ok(src.includes('isOpen={transferModal.isOpen}'), 'Missing isOpen={transferModal.isOpen}');
+  assert.ok(src.includes('onClose={transferModal.close}'), 'Missing onClose={transferModal.close}');
+  const openerMatches = src.match(/\{transferModal\.open\}/g) || [];
+  assert.equal(openerMatches.length, 1, `Expected 1 {transferModal.open} opener occurrence, got ${openerMatches.length}`);
+});
+
+check('47. GUARD: StockTransferModal.tsx still takes isOpen: boolean and returns null when closed', () => {
+  const src = fs.readFileSync(stockTransferModalPath, 'utf8');
+  assert.ok(/\bisOpen:\s*boolean\b/.test(src), 'StockTransferModal.tsx missing isOpen: boolean prop');
+  assert.ok(src.includes('if (!isOpen) return null;'), 'StockTransferModal.tsx missing if (!isOpen) return null;');
 });
 
 console.log(`\nuseModalState Tests: ${passes} Passed, ${failures} Failed`);
