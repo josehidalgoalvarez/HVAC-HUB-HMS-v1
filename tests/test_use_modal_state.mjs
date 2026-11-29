@@ -12,6 +12,7 @@ const editModalPath = path.resolve('components/tickets/detail/TicketEditModal.ts
 const logPartUseModalPath = path.resolve('components/parts/LogPartUseModal.tsx');
 const stockpileViewPath = path.resolve('components/parts/StockpileInventoryView.tsx');
 const partsViewPath = path.resolve('components/parts/PartsView.tsx');
+const addPartModalPath = path.resolve('components/parts/AddPartModal.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -489,6 +490,116 @@ check('33. GUARD: LogPartUseModal takes NO open prop / if (!open) return null; a
   assert.ok(!modalSrc.includes('if (!open) return null;'), 'LogPartUseModal.tsx must not have if (!open) return null;');
   assert.ok(stockpileSrc.includes('{activePartForUsage && (') && stockpileSrc.includes('onClose={() => setActivePartForUsage(null)}'), 'StockpileInventoryView.tsx missing conditional activePartForUsage render');
   assert.ok(partsSrc.includes('{activePartForUsage && (') && partsSrc.includes('onClose={() => setActivePartForUsage(null)}'), 'PartsView.tsx missing conditional activePartForUsage render');
+});
+
+check('34. AddPartModal.tsx imports useModalState and ModalError, declares modalState = useModalState(), and has NO isSubmitting / setIsSubmitting / own error / alert(', () => {
+  const src = fs.readFileSync(addPartModalPath, 'utf8');
+  assert.ok(
+    /import\s*\{[^}]*\buseModalState\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/hooks\/useModalState['"]/.test(src),
+    'AddPartModal.tsx does not import useModalState'
+  );
+  assert.ok(
+    /import\s*\{[^}]*\bModalError\b[^}]*\}\s*from\s*['"]\.\.\/common\/ModalError['"]/.test(src),
+    'AddPartModal.tsx does not import ModalError'
+  );
+  assert.ok(/const\s+modalState\s*=\s*useModalState\(\)/.test(src), 'Missing const modalState = useModalState()');
+  assert.ok(!/\bisSubmitting\b/.test(src), 'AddPartModal.tsx must not reference isSubmitting');
+  assert.ok(!/\bsetIsSubmitting\b/.test(src), 'AddPartModal.tsx must not reference setIsSubmitting');
+  assert.ok(!/\bconst\s+\[\s*error\b/.test(src), 'AddPartModal.tsx must not declare own error state');
+  assert.ok(!/\bsetError\s*\(/.test(src.replace(/modalState\.setError\s*\(/g, '')), 'AddPartModal.tsx must not declare/call standalone setError');
+  assert.ok(!/\balert\(/.test(src), 'AddPartModal.tsx must have zero alert( calls');
+});
+
+check('35. AddPartModal validation uses modalState.setError with all three messages verbatim and early returns before modalState.submit(', () => {
+  const src = fs.readFileSync(addPartModalPath, 'utf8');
+  const err1 = "modalState.setError('Part name is required');";
+  const err2 = "modalState.setError('Please enter a valid initial quantity (0 or greater)');";
+  const err3 = "modalState.setError('Reorder point must be 0 or greater if specified');";
+  const idx1 = src.indexOf(err1);
+  const idx2 = src.indexOf(err2);
+  const idx3 = src.indexOf(err3);
+  const idxSubmit = src.indexOf('modalState.submit(');
+  assert.ok(idx1 !== -1, 'Missing modalState.setError for Part name is required');
+  assert.ok(idx2 !== -1, 'Missing modalState.setError for initial quantity');
+  assert.ok(idx3 !== -1, 'Missing modalState.setError for reorder point');
+  assert.ok(idxSubmit !== -1, 'Missing modalState.submit(');
+  assert.ok(idx1 < idx2 && idx2 < idx3 && idx3 < idxSubmit, 'All three validation setError calls must precede modalState.submit(');
+});
+
+check("36. AddPartModal calls modalState.submit( with fallback 'Failed to add part to stash', 10-field payload order, await apiClient.createPart(payload), synchronous onSuccess(createdPart), and onClose()", () => {
+  const src = fs.readFileSync(addPartModalPath, 'utf8');
+  const submitStart = src.indexOf('modalState.submit(');
+  assert.ok(submitStart !== -1, 'Missing modalState.submit(');
+  const submitBlock = src.slice(submitStart, src.indexOf("'Failed to add part to stash'", submitStart) + 35);
+  assert.ok(submitBlock.includes("'Failed to add part to stash'"), "Missing 'Failed to add part to stash' fallback");
+  const expectedOrder = [
+    'name:',
+    'part_number:',
+    'category:',
+    'description:',
+    'quantity_on_hand:',
+    'min_quantity:',
+    'reorder_point:',
+    'unit_cost:',
+    'stockpile_id:',
+    'compatible_models:',
+    'const createdPart = await apiClient.createPart(payload);',
+    'onSuccess(createdPart);',
+    'onClose();',
+  ];
+  let lastIdx = -1;
+  for (const token of expectedOrder) {
+    const idx = submitBlock.indexOf(token, lastIdx + 1);
+    assert.ok(idx !== -1, `Missing or out-of-order token in submit block: ${token}`);
+    lastIdx = idx;
+  }
+  assert.ok(!/await\s+onSuccess\(/.test(submitBlock), 'onSuccess(createdPart) must remain synchronous (not awaited)');
+});
+
+check("37. AddPartModal renders <ModalError message={modalState.error} /> before button row and uses modalState.submitting", () => {
+  const src = fs.readFileSync(addPartModalPath, 'utf8');
+  const errIdx = src.indexOf('<ModalError message={modalState.error} />');
+  const btnRowIdx = src.indexOf('<div className="flex gap-2 pt-2">');
+  assert.ok(errIdx !== -1, 'Missing <ModalError message={modalState.error} />');
+  assert.ok(btnRowIdx !== -1, 'Missing button row <div className="flex gap-2 pt-2">');
+  assert.ok(errIdx < btnRowIdx, '<ModalError message={modalState.error} /> must appear before button row');
+  const disabledMatches = src.match(/disabled=\{modalState\.submitting\}/g) || [];
+  assert.equal(disabledMatches.length, 2, `Expected 2 disabled={modalState.submitting} buttons, got ${disabledMatches.length}`);
+  assert.ok(
+    src.includes("{modalState.submitting ? 'Saving to Stash...' : 'Save to Stash'}"),
+    "Submit button missing {modalState.submitting ? 'Saving to Stash...' : 'Save to Stash'}"
+  );
+});
+
+check('38. StockpileInventoryView declares addPartModal = useModalState(), passes isOpen/onClose, uses addPartModal.open at both opener sites, and closes in handleAddPartSuccess', () => {
+  const src = fs.readFileSync(stockpileViewPath, 'utf8');
+  assert.ok(!/\bisAddPartOpen\b/.test(src), 'StockpileInventoryView.tsx must not reference isAddPartOpen');
+  assert.ok(!/\bsetIsAddPartOpen\b/.test(src), 'StockpileInventoryView.tsx must not reference setIsAddPartOpen');
+  assert.ok(src.includes('const addPartModal = useModalState();'), 'Missing const addPartModal = useModalState()');
+  assert.ok(src.includes('{addPartModal.isOpen && ('), 'Missing {addPartModal.isOpen && ( wrapper');
+  assert.ok(src.includes('isOpen={addPartModal.isOpen}'), 'Missing isOpen={addPartModal.isOpen}');
+  assert.ok(src.includes('onClose={addPartModal.close}'), 'Missing onClose={addPartModal.close}');
+  assert.ok(src.includes('addPartModal.close();'), 'Missing addPartModal.close(); in handleAddPartSuccess');
+  const openerMatches = src.match(/\{addPartModal\.open\}/g) || [];
+  assert.equal(openerMatches.length, 2, `Expected 2 {addPartModal.open} opener occurrences, got ${openerMatches.length}`);
+});
+
+check('39. PartsView declares addPartModal = useModalState(), passes isOpen/onClose, uses addPartModal.open at both opener sites, and closes in handleAddPartSuccess', () => {
+  const src = fs.readFileSync(partsViewPath, 'utf8');
+  assert.ok(!/\bisAddPartOpen\b/.test(src), 'PartsView.tsx must not reference isAddPartOpen');
+  assert.ok(!/\bsetIsAddPartOpen\b/.test(src), 'PartsView.tsx must not reference setIsAddPartOpen');
+  assert.ok(src.includes('const addPartModal = useModalState();'), 'Missing const addPartModal = useModalState()');
+  assert.ok(src.includes('isOpen={addPartModal.isOpen}'), 'Missing isOpen={addPartModal.isOpen}');
+  assert.ok(src.includes('onClose={addPartModal.close}'), 'Missing onClose={addPartModal.close}');
+  assert.ok(src.includes('addPartModal.close();'), 'Missing addPartModal.close(); in handleAddPartSuccess');
+  const openerMatches = src.match(/\{addPartModal\.open\}/g) || [];
+  assert.equal(openerMatches.length, 2, `Expected 2 {addPartModal.open} opener occurrences, got ${openerMatches.length}`);
+});
+
+check('40. GUARD: AddPartModal.tsx still takes isOpen: boolean and returns null when closed', () => {
+  const src = fs.readFileSync(addPartModalPath, 'utf8');
+  assert.ok(/\bisOpen:\s*boolean\b/.test(src), 'AddPartModal.tsx missing isOpen: boolean prop');
+  assert.ok(src.includes('if (!isOpen) return null;'), 'AddPartModal.tsx missing if (!isOpen) return null;');
 });
 
 console.log(`\nuseModalState Tests: ${passes} Passed, ${failures} Failed`);

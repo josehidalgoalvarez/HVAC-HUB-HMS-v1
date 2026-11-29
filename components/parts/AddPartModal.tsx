@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
+import { useModalState } from '../../hooks/useModalState';
 import { Modal } from '../ui/Modal';
 import Button from '../ui/Button';
 import { Textarea } from '../common/FormFields';
+import { ModalError } from '../common/ModalError';
 import { apiClient } from '../../src/api/client';
 import type { PartRecord, Stockpile } from '../../types/domain';
 import { isVerifiedPart } from '../../utils/modelParts';
@@ -34,21 +36,20 @@ export const AddPartModal: React.FC<AddPartModalProps> = ({
       : (stockpiles.length > 0 ? String(stockpiles[0].id) : '1')
   );
   const [compatibleModels, setCompatibleModels] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const modalState = useModalState();
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setError('Part name is required');
+      modalState.setError('Part name is required');
       return;
     }
 
     const numQty = typeof quantityOnHand === 'number' ? quantityOnHand : parseInt(String(quantityOnHand), 10);
     if (isNaN(numQty) || numQty < 0) {
-      setError('Please enter a valid initial quantity (0 or greater)');
+      modalState.setError('Please enter a valid initial quantity (0 or greater)');
       return;
     }
 
@@ -56,16 +57,13 @@ export const AddPartModal: React.FC<AddPartModalProps> = ({
     if (reorderPoint !== '') {
       const parsedReorder = typeof reorderPoint === 'number' ? reorderPoint : parseInt(String(reorderPoint), 10);
       if (isNaN(parsedReorder) || parsedReorder < 0) {
-        setError('Reorder point must be 0 or greater if specified');
+        modalState.setError('Reorder point must be 0 or greater if specified');
         return;
       }
       numReorder = parsedReorder;
     }
 
-    setIsSubmitting(true);
-    setError(null);
-
-    try {
+    await modalState.submit(async () => {
       const modelsArray = compatibleModels
         .split(',')
         .map(m => m.trim())
@@ -87,11 +85,7 @@ export const AddPartModal: React.FC<AddPartModalProps> = ({
       const createdPart = await apiClient.createPart(payload);
       onSuccess(createdPart);
       onClose();
-    } catch (err: any) {
-      setError(err.message || 'Failed to add part to stash');
-    } finally {
-      setIsSubmitting(false);
-    }
+    }, 'Failed to add part to stash');
   };
 
   return (
@@ -112,11 +106,7 @@ export const AddPartModal: React.FC<AddPartModalProps> = ({
           </button>
         </div>
 
-        {error && (
-          <div className="p-3 text-xs bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300 rounded-xl font-medium">
-            {error}
-          </div>
-        )}
+        <ModalError message={modalState.error} />
 
         <div className="space-y-3">
           {/* Part Name */}
@@ -308,7 +298,7 @@ export const AddPartModal: React.FC<AddPartModalProps> = ({
             type="button"
             variant="ghost"
             onClick={onClose}
-            disabled={isSubmitting}
+            disabled={modalState.submitting}
             className="flex-1 min-h-[44px]"
           >
             Cancel
@@ -316,10 +306,10 @@ export const AddPartModal: React.FC<AddPartModalProps> = ({
           <Button
             type="submit"
             variant="primary"
-            disabled={isSubmitting}
+            disabled={modalState.submitting}
             className="flex-1 min-h-[44px]"
           >
-            {isSubmitting ? 'Saving to Stash...' : 'Save to Stash'}
+            {modalState.submitting ? 'Saving to Stash...' : 'Save to Stash'}
           </Button>
         </div>
       </form>

@@ -12,6 +12,7 @@ import { HarvestTransferModal } from './HarvestTransferModal';
 import { StockTransferModal } from './StockTransferModal';
 import { SEED_PARTS, SEED_STOCKPILES, SEED_SUPPLIERS } from './partsSeedData';
 import type { PartRecord, Stockpile, SupplierRecord, HarvestCandidate } from '../../types/domain';
+import { useModalState } from '../../hooks/useModalState';
 
 interface PartsViewProps {
   onBack?: () => void;
@@ -39,7 +40,7 @@ export const PartsView: React.FC<PartsViewProps> = ({
   const [activePartForUsage, setActivePartForUsage] = useState<PartRecord | null>(null);
   const [initialPartUsageMode, setInitialPartUsageMode] = useState<'use' | 'restock'>('use');
   const [activeCandidateForTransfer, setActiveCandidateForTransfer] = useState<HarvestCandidate | null>(null);
-  const [isAddPartOpen, setIsAddPartOpen] = useState(false);
+  const addPartModal = useModalState();
   const [isTransferStockOpen, setIsTransferStockOpen] = useState(false);
 
   const loadPartsData = async () => {
@@ -158,7 +159,7 @@ export const PartsView: React.FC<PartsViewProps> = ({
   const handleAddPartSuccess = (newPart: PartRecord) => {
     setParts(prev => [newPart, ...prev]);
     appCache.set('parts', [newPart, ...parts]);
-    setIsAddPartOpen(false);
+    addPartModal.close();
     setFlashMsg({
       text: `Part "${newPart.name}" added to stash successfully!`,
       type: 'success',
@@ -214,7 +215,7 @@ export const PartsView: React.FC<PartsViewProps> = ({
 
           <button
             id="add-part-btn"
-            onClick={() => setIsAddPartOpen(true)}
+            onClick={addPartModal.open}
             className="flex-1 sm:flex-none min-h-[44px] px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 border border-gray-200 dark:border-gray-700 active:scale-95 transition-all"
             title="Add Part to Stash"
           >
@@ -293,7 +294,7 @@ export const PartsView: React.FC<PartsViewProps> = ({
               setActivePartForUsage(part);
               setInitialPartUsageMode('restock');
             }}
-            onAddPart={() => setIsAddPartOpen(true)}
+            onAddPart={addPartModal.open}
             onHarvestTransfer={candidate => setActiveCandidateForTransfer(candidate)}
             onOpenStockpileInventory={onOpenStockpileInventory}
           />
@@ -325,9 +326,9 @@ export const PartsView: React.FC<PartsViewProps> = ({
 
       {/* Add Part Modal */}
       <AddPartModal
-        isOpen={isAddPartOpen}
+        isOpen={addPartModal.isOpen}
         stockpiles={stockpiles}
-        onClose={() => setIsAddPartOpen(false)}
+        onClose={addPartModal.close}
         onSuccess={handleAddPartSuccess}
       />
 

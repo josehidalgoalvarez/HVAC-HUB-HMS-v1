@@ -13,6 +13,7 @@ import { TextInput, Select, Textarea } from '../common/FormFields';
 import { EmptyState } from '../common/EmptyState';
 import { useData } from '../../hooks/useData';
 import { useFilteredList } from '../../hooks/useFilteredList';
+import { useModalState } from '../../hooks/useModalState';
 
 interface StockpileInventoryViewProps {
   stockpileId: number | string;
@@ -41,7 +42,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
 
   // Modals state
   const [isTransferOpen, setIsTransferOpen] = useState(false);
-  const [isAddPartOpen, setIsAddPartOpen] = useState(false);
+  const addPartModal = useModalState();
   const [activePartForUsage, setActivePartForUsage] = useState<PartRecord | null>(null);
   const [initialUsageMode, setInitialUsageMode] = useState<'use' | 'restock'>('use');
   const [movingAppliance, setMovingAppliance] = useState<any | null>(null);
@@ -424,7 +425,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
   };
 
   const handleAddPartSuccess = async (newPart: PartRecord) => {
-    setIsAddPartOpen(false);
+    addPartModal.close();
     setFlashMsg({
       text: `Part "${newPart.name}" added to location successfully!`,
       type: 'success',
@@ -618,7 +619,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
       {/* Action Buttons */}
       <div className="flex items-center gap-2">
         <button
-          onClick={() => setIsAddPartOpen(true)}
+          onClick={addPartModal.open}
           className="flex-1 min-h-[44px] px-3.5 py-2.5 rounded-xl bg-primary hover:bg-blue-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all"
         >
           <span aria-hidden="true" className="material-symbols-outlined text-[18px]">add</span>
@@ -707,7 +708,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
             action={
               <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-2">
                 <button
-                  onClick={() => setIsAddPartOpen(true)}
+                  onClick={addPartModal.open}
                   className="min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-xl bg-primary hover:bg-blue-600 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all"
                 >
                   <span aria-hidden="true" className="material-symbols-outlined text-[16px]">add</span>
@@ -1161,12 +1162,12 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
         />
       )}
 
-      {isAddPartOpen && (
+      {addPartModal.isOpen && (
         <AddPartModal
-          isOpen={isAddPartOpen}
+          isOpen={addPartModal.isOpen}
           stockpiles={allStockpiles}
           initialStockpileId={stockpileId}
-          onClose={() => setIsAddPartOpen(false)}
+          onClose={addPartModal.close}
           onSuccess={handleAddPartSuccess}
         />
       )}

@@ -235,7 +235,8 @@ check('21. StockpileInventoryView.tsx main <EmptyState> preserves wrapped icon, 
   assert.ok(main.includes('spacing="normal"'), 'Main block missing spacing="normal"');
   assert.ok(main.includes('tone="subtle"'), 'Main block missing tone="subtle"');
   assert.ok(
-    main.includes('setIsAddPartOpen(true)') &&
+    // Add Part opener moved to the useModalState hook in run 6
+    main.includes('addPartModal.open') &&
     main.includes('Add Part to Location') &&
     main.includes('allParts.length > 0') &&
     main.includes('setIsTransferOpen(true)') &&
