@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { apiClient } from '../../../src/api/client';
+import { useModalState } from '../../../hooks/useModalState';
 import { Modal } from '../../ui/Modal';
 import Button from '../../ui/Button';
 import { Textarea, Field } from '../../common/FormFields';
+import { ModalError } from '../../common/ModalError';
 
 interface TicketOrderPartModalProps {
   ticketId: string;
@@ -17,6 +19,7 @@ export const TicketOrderPartModal: React.FC<TicketOrderPartModalProps> = ({
   onClose,
   onSaved,
 }) => {
+  const modalState = useModalState();
   const [partName, setPartName] = useState('');
   const [partNumber, setPartNumber] = useState('');
   const [partSupplier, setPartSupplier] = useState<'Dependable' | 'Home Depot Gardiners Rd' | 'other'>('Dependable');
@@ -26,22 +29,20 @@ export const TicketOrderPartModal: React.FC<TicketOrderPartModalProps> = ({
   const [partQuantity, setPartQuantity] = useState<number | ''>(1);
   const [partUnitCost, setPartUnitCost] = useState('');
   const [partNotes, setPartNotes] = useState('');
-  const [partSaving, setPartSaving] = useState(false);
 
   const handleOrderPart = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!partName.trim()) {
-      alert('Part name is required');
+      modalState.setError('Part name is required');
       return;
     }
     const numericQty = typeof partQuantity === 'number' ? partQuantity : parseInt(String(partQuantity), 10);
     if (!numericQty || isNaN(numericQty) || numericQty <= 0) {
-      alert('Please enter a valid part quantity greater than zero');
+      modalState.setError('Please enter a valid part quantity greater than zero');
       return;
     }
     const supplier = partSupplier === 'other' ? (customSupplier.trim() || 'Other Supplier') : partSupplier;
-    try {
-      setPartSaving(true);
+    await modalState.submit(async () => {
       await apiClient.orderTicketPart(ticketId, {
         part_name: partName.trim(),
         part_number: partNumber.trim() || undefined,
@@ -59,11 +60,7 @@ export const TicketOrderPartModal: React.FC<TicketOrderPartModalProps> = ({
       setCustomSupplier('');
       setPartNotes('');
       await onSaved();
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to order part');
-    } finally {
-      setPartSaving(false);
-    }
+    }, 'Failed to order part');
   };
 
   if (!open) return null;
@@ -231,6 +228,8 @@ export const TicketOrderPartModal: React.FC<TicketOrderPartModalProps> = ({
               </Field>
             </div>
 
+            <ModalError message={modalState.error} />
+
             <div className="flex gap-2 pt-2">
               <Button
                 type="button"
@@ -244,9 +243,9 @@ export const TicketOrderPartModal: React.FC<TicketOrderPartModalProps> = ({
                 type="submit"
                 variant="primary"
                 className="flex-1 min-h-[44px] py-2 text-xs font-bold shadow-sm"
-                disabled={partSaving}
+                disabled={modalState.submitting}
               >
-                {partSaving ? 'Ordering...' : 'Place Order & Watch'}
+                {modalState.submitting ? 'Ordering...' : 'Place Order & Watch'}
               </Button>
             </div>
           </form>

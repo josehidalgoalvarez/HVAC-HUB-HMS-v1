@@ -98,6 +98,13 @@ for (const fpath of allTsx) {
     const idx = content.indexOf('<Modal', pos);
     if (idx === -1) break;
 
+    // Match <Modal as a JSX tag only, so <ModalError (shared error banner, 2 sites) and <ModalErrorProps (its props type) are NOT Modal usage sites
+    const nextChar = content[idx + 6];
+    if (![' ', '\t', '\n', '\r', '>', '/'].includes(nextChar)) {
+      pos = idx + 6;
+      continue;
+    }
+
     // Find the end of this JSX tag accounting for braces/quotes
     let i = idx + 6;
     let braceDepth = 0;

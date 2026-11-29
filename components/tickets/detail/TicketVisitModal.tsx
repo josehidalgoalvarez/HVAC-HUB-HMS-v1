@@ -6,6 +6,7 @@ import { useModalState } from '../../../hooks/useModalState';
 import { Modal } from '../../ui/Modal';
 import Button from '../../ui/Button';
 import { Textarea, Field } from '../../common/FormFields';
+import { ModalError } from '../../common/ModalError';
 
 interface TicketVisitModalProps {
   ticketId: string;
@@ -163,9 +164,7 @@ export const TicketVisitModal: React.FC<TicketVisitModalProps> = ({
               </Field>
             </div>
 
-            {modalState.error && (
-              <div className="p-3 text-xs bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300 rounded-xl">{modalState.error}</div>
-            )}
+            <ModalError message={modalState.error} />
 
             <div className="flex gap-2 pt-2">
               <Button

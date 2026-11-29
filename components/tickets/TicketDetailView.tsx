@@ -61,7 +61,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
   const visitModal = useModalState();
 
   // Order Part Modal State
-  const [isOrderPartOpen, setIsOrderPartOpen] = useState(false);
+  const orderPartModal = useModalState();
 
   // Appliance Identification Modal State
   const [isIdentifyOpen, setIsIdentifyOpen] = useState(false);
@@ -223,7 +223,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
         onTicketChange={(next) => setTicket(next)}
         onEdit={() => setIsEditModalOpen(true)}
         onLogVisit={visitModal.open}
-        onOrderPart={() => setIsOrderPartOpen(true)}
+        onOrderPart={orderPartModal.open}
         onIdentify={() => setIsIdentifyOpen(true)}
         onPruned={loadTicketData}
       />
@@ -319,7 +319,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
 
       <TicketPartsSection
         parts={parts}
-        onOrderPart={() => setIsOrderPartOpen(true)}
+        onOrderPart={orderPartModal.open}
         onMarkArrived={handleMarkPartArrived}
         onUndoArrived={handleUndoPartArrived}
       />
@@ -343,7 +343,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
       {/* Edit Field Modal */}
       <TicketEditModal ticket={ticket} unitAppliances={unitAppliances} open={isEditModalOpen} onClose={() => setIsEditModalOpen(false)} onSaved={loadTicketData} />
       <TicketVisitModal ticketId={ticketId} noticeNeeded={ticket.notice_needed} noticeSentAt={ticket.notice_sent_at} open={visitModal.isOpen} onClose={visitModal.close} onSaved={loadTicketData} />
-      <TicketOrderPartModal ticketId={ticketId} open={isOrderPartOpen} onClose={() => setIsOrderPartOpen(false)} onSaved={loadTicketData} />
+      <TicketOrderPartModal ticketId={ticketId} open={orderPartModal.isOpen} onClose={orderPartModal.close} onSaved={loadTicketData} />
       <TicketIdentifyModal ticketId={ticketId} open={isIdentifyOpen} onClose={() => setIsIdentifyOpen(false)} onSaved={loadTicketData} />
 
       {/* Add Child Ticket Modal */}

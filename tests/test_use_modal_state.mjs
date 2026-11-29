@@ -3,8 +3,10 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 
 const hookPath = path.resolve('hooks/useModalState.ts');
+const modalErrorPath = path.resolve('components/common/ModalError.tsx');
 const detailViewPath = path.resolve('components/tickets/TicketDetailView.tsx');
 const visitModalPath = path.resolve('components/tickets/detail/TicketVisitModal.tsx');
+const orderPartModalPath = path.resolve('components/tickets/detail/TicketOrderPartModal.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -91,13 +93,17 @@ check("7. TicketVisitModal.tsx imports useModalState, calls submit with 'Failed 
   assert.ok(!/\balert\(/.test(src), 'TicketVisitModal.tsx must have zero alert( calls');
 });
 
-check('8. TicketVisitModal.tsx renders inline error banner with exact LogPartUseModal class string conditional on hook error', () => {
-  const src = fs.readFileSync(visitModalPath, 'utf8');
+check('8. ModalError.tsx owns exact banner string and TicketVisitModal.tsx renders <ModalError message={modalState.error} />', () => {
+  assert.ok(fs.existsSync(modalErrorPath), 'components/common/ModalError.tsx does not exist');
+  const errSrc = fs.readFileSync(modalErrorPath, 'utf8');
+  const visitSrc = fs.readFileSync(visitModalPath, 'utf8');
   assert.ok(
-    src.includes('modalState.error &&') &&
-    src.includes('p-3 text-xs bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300 rounded-xl') &&
-    src.includes('{modalState.error}'),
-    'TicketVisitModal.tsx missing inline error banner conditional on modalState.error'
+    errSrc.includes('p-3 text-xs bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300 rounded-xl'),
+    'ModalError.tsx missing exact banner class string'
+  );
+  assert.ok(
+    visitSrc.includes('<ModalError message={modalState.error} />'),
+    'TicketVisitModal.tsx missing <ModalError message={modalState.error} />'
   );
 });
 
@@ -107,11 +113,121 @@ check('9. GUARD: TicketVisitModal.tsx still takes open prop and returns null whe
   assert.ok(src.includes('if (!open) return null;'), 'TicketVisitModal.tsx missing if (!open) return null;');
 });
 
-check('10. GUARD: TicketDetailView.tsx keeps its other three modal states (isEditModalOpen, isOrderPartOpen, isIdentifyOpen) with useState(false)', () => {
+check('10. GUARD: TicketDetailView.tsx keeps only isIdentifyOpen and isEditModalOpen with useState(false) (no isOrderPartOpen)', () => {
   const src = fs.readFileSync(detailViewPath, 'utf8');
-  assert.ok(src.includes('const [isOrderPartOpen, setIsOrderPartOpen] = useState(false);'), 'Missing isOrderPartOpen useState(false)');
+  assert.ok(!/\bisOrderPartOpen\b/.test(src), 'TicketDetailView.tsx must not reference isOrderPartOpen');
+  assert.ok(!/\bsetIsOrderPartOpen\b/.test(src), 'TicketDetailView.tsx must not reference setIsOrderPartOpen');
   assert.ok(src.includes('const [isIdentifyOpen, setIsIdentifyOpen] = useState(false);'), 'Missing isIdentifyOpen useState(false)');
   assert.ok(src.includes('const [isEditModalOpen, setIsEditModalOpen] = useState(false);'), 'Missing isEditModalOpen useState(false)');
+});
+
+check('11. components/common/ModalError.tsx exists, exports ModalError, contains exact banner string, and renders only when message is truthy', () => {
+  assert.ok(fs.existsSync(modalErrorPath), 'components/common/ModalError.tsx does not exist');
+  const src = fs.readFileSync(modalErrorPath, 'utf8');
+  assert.ok(/export\s+(const|function)\s+ModalError\b/.test(src), 'ModalError.tsx must export ModalError');
+  assert.ok(
+    src.includes('p-3 text-xs bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300 rounded-xl'),
+    'ModalError.tsx missing exact banner string'
+  );
+  assert.ok(src.includes('message &&'), 'ModalError.tsx must render only when message is truthy (message &&)');
+});
+
+check('12. TicketOrderPartModal.tsx imports useModalState and ModalError, declares modalState = useModalState(), and has NO alert( / partSaving / setPartSaving', () => {
+  const src = fs.readFileSync(orderPartModalPath, 'utf8');
+  assert.ok(
+    /import\s*\{[^}]*\buseModalState\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/\.\.\/hooks\/useModalState['"]/.test(src),
+    'TicketOrderPartModal.tsx does not import useModalState'
+  );
+  assert.ok(
+    /import\s*\{[^}]*\bModalError\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/common\/ModalError['"]/.test(src),
+    'TicketOrderPartModal.tsx does not import ModalError'
+  );
+  assert.ok(/const\s+modalState\s*=\s*useModalState\(\)/.test(src), 'Missing const modalState = useModalState()');
+  assert.ok(!/\balert\(/.test(src), 'TicketOrderPartModal.tsx must have zero alert( calls');
+  assert.ok(!/\bpartSaving\b/.test(src), 'TicketOrderPartModal.tsx must not reference partSaving');
+  assert.ok(!/\bsetPartSaving\b/.test(src), 'TicketOrderPartModal.tsx must not reference setPartSaving');
+});
+
+check('13. TicketOrderPartModal validation uses modalState.setError with both messages verbatim and early returns before submit(', () => {
+  const src = fs.readFileSync(orderPartModalPath, 'utf8');
+  const err1 = "modalState.setError('Part name is required');";
+  const err2 = "modalState.setError('Please enter a valid part quantity greater than zero');";
+  const idx1 = src.indexOf(err1);
+  const idx2 = src.indexOf(err2);
+  const idxSubmit = src.indexOf('modalState.submit(');
+  assert.ok(idx1 !== -1, 'Missing modalState.setError for Part name is required');
+  assert.ok(idx2 !== -1, 'Missing modalState.setError for quantity > 0');
+  assert.ok(idxSubmit !== -1, 'Missing modalState.submit(');
+  assert.ok(idx1 < idx2 && idx2 < idxSubmit, 'Both validation setError calls must precede modalState.submit(');
+  assert.ok(
+    /modalState\.setError\('Part name is required'\);\s*return;/.test(src),
+    'Missing early return after Part name validation setError'
+  );
+  assert.ok(
+    /modalState\.setError\('Please enter a valid part quantity greater than zero'\);\s*return;/.test(src),
+    'Missing early return after quantity validation setError'
+  );
+});
+
+check("14. TicketOrderPartModal calls modalState.submit( with fallback 'Failed to order part', verbatim payload order, onClose(), 5 field resets, and await onSaved()", () => {
+  const src = fs.readFileSync(orderPartModalPath, 'utf8');
+  const submitStart = src.indexOf('modalState.submit(');
+  assert.ok(submitStart !== -1, 'Missing modalState.submit(');
+  const submitBlock = src.slice(submitStart, src.indexOf("'Failed to order part'", submitStart) + 30);
+  assert.ok(submitBlock.includes("'Failed to order part'"), "Missing 'Failed to order part' fallback");
+  const expectedOrder = [
+    'apiClient.orderTicketPart(ticketId, {',
+    'part_name:',
+    'part_number:',
+    'supplier,',
+    'order_ref:',
+    'appliance_type:',
+    'quantity:',
+    'unit_cost:',
+    'notes:',
+    'onClose();',
+    "setPartName('');",
+    "setPartNumber('');",
+    "setPartOrderRef('');",
+    "setCustomSupplier('');",
+    "setPartNotes('');",
+    'await onSaved();',
+  ];
+  let lastIdx = -1;
+  for (const token of expectedOrder) {
+    const idx = submitBlock.indexOf(token, lastIdx + 1);
+    assert.ok(idx !== -1, `Missing or out-of-order token in submit block: ${token}`);
+    lastIdx = idx;
+  }
+});
+
+check('15. TicketOrderPartModal renders <ModalError message={modalState.error} /> before button row and uses modalState.submitting', () => {
+  const src = fs.readFileSync(orderPartModalPath, 'utf8');
+  const errIdx = src.indexOf('<ModalError message={modalState.error} />');
+  const btnRowIdx = src.indexOf('<div className="flex gap-2 pt-2">');
+  assert.ok(errIdx !== -1, 'Missing <ModalError message={modalState.error} />');
+  assert.ok(btnRowIdx !== -1, 'Missing button row <div className="flex gap-2 pt-2">');
+  assert.ok(errIdx < btnRowIdx, '<ModalError message={modalState.error} /> must appear before button row');
+  assert.ok(src.includes('disabled={modalState.submitting}'), 'Submit button missing disabled={modalState.submitting}');
+  assert.ok(
+    src.includes("{modalState.submitting ? 'Ordering...' : 'Place Order & Watch'}"),
+    "Submit button missing {modalState.submitting ? 'Ordering...' : 'Place Order & Watch'}"
+  );
+});
+
+check('16. TicketVisitModal.tsx renders <ModalError message={modalState.error} /> and no longer contains the literal banner string inline', () => {
+  const src = fs.readFileSync(visitModalPath, 'utf8');
+  assert.ok(src.includes('<ModalError message={modalState.error} />'), 'TicketVisitModal.tsx missing <ModalError message={modalState.error} />');
+  assert.ok(
+    !src.includes('p-3 text-xs bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300 rounded-xl'),
+    'TicketVisitModal.tsx must not contain the literal banner string inline'
+  );
+});
+
+check('17. GUARD: TicketOrderPartModal.tsx still takes open: boolean and returns null when closed', () => {
+  const src = fs.readFileSync(orderPartModalPath, 'utf8');
+  assert.ok(/\bopen:\s*boolean\b/.test(src), 'TicketOrderPartModal.tsx missing open: boolean prop');
+  assert.ok(src.includes('if (!open) return null;'), 'TicketOrderPartModal.tsx missing if (!open) return null;');
 });
 
 console.log(`\nuseModalState Tests: ${passes} Passed, ${failures} Failed`);
