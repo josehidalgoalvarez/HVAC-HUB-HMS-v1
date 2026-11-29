@@ -9,6 +9,9 @@ const visitModalPath = path.resolve('components/tickets/detail/TicketVisitModal.
 const orderPartModalPath = path.resolve('components/tickets/detail/TicketOrderPartModal.tsx');
 const identifyModalPath = path.resolve('components/tickets/detail/TicketIdentifyModal.tsx');
 const editModalPath = path.resolve('components/tickets/detail/TicketEditModal.tsx');
+const logPartUseModalPath = path.resolve('components/parts/LogPartUseModal.tsx');
+const stockpileViewPath = path.resolve('components/parts/StockpileInventoryView.tsx');
+const partsViewPath = path.resolve('components/parts/PartsView.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -396,6 +399,96 @@ check('28. GUARD: TicketEditModal.tsx still takes open: boolean and returns null
   const src = fs.readFileSync(editModalPath, 'utf8');
   assert.ok(/\bopen:\s*boolean\b/.test(src), 'TicketEditModal.tsx missing open: boolean prop');
   assert.ok(src.includes('if (!open) return null;'), 'TicketEditModal.tsx missing if (!open) return null;');
+});
+
+check('29. LogPartUseModal.tsx imports useModalState and ModalError, declares modalState = useModalState(), and has NO own submitting / error / alert(', () => {
+  const src = fs.readFileSync(logPartUseModalPath, 'utf8');
+  assert.ok(
+    /import\s*\{[^}]*\buseModalState\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/hooks\/useModalState['"]/.test(src),
+    'LogPartUseModal.tsx does not import useModalState'
+  );
+  assert.ok(
+    /import\s*\{[^}]*\bModalError\b[^}]*\}\s*from\s*['"]\.\.\/common\/ModalError['"]/.test(src),
+    'LogPartUseModal.tsx does not import ModalError'
+  );
+  assert.ok(/const\s+modalState\s*=\s*useModalState\(\)/.test(src), 'Missing const modalState = useModalState()');
+  assert.ok(!/\bsetSubmitting\b/.test(src), 'LogPartUseModal.tsx must not declare setSubmitting');
+  assert.ok(!/\bsetError\s*\(/.test(src.replace(/modalState\.setError\s*\(/g, '')), 'LogPartUseModal.tsx must not declare/call standalone setError');
+  assert.ok(!/\bconst\s+\[\s*submitting\b/.test(src), 'LogPartUseModal.tsx must not declare own submitting state');
+  assert.ok(!/\bconst\s+\[\s*error\b/.test(src), 'LogPartUseModal.tsx must not declare own error state');
+  assert.ok(!/\balert\(/.test(src), 'LogPartUseModal.tsx must have zero alert( calls');
+});
+
+check('30. LogPartUseModal validation uses modalState.setError with both messages verbatim and early returns before modalState.submit(', () => {
+  const src = fs.readFileSync(logPartUseModalPath, 'utf8');
+  const err1 = "modalState.setError('Please enter a valid quantity greater than zero');";
+  const err2 = 'modalState.setError(`Cannot use more than current stock (${part.quantity_on_hand} pcs)`);';
+  const idx1 = src.indexOf(err1);
+  const idx2 = src.indexOf(err2);
+  const idxSubmit = src.indexOf('modalState.submit(');
+  assert.ok(idx1 !== -1, 'Missing modalState.setError for quantity > 0');
+  assert.ok(idx2 !== -1, 'Missing modalState.setError for current stock check');
+  assert.ok(idxSubmit !== -1, 'Missing modalState.submit(');
+  assert.ok(idx1 < idx2 && idx2 < idxSubmit, 'Both validation setError calls must precede modalState.submit(');
+  assert.ok(
+    /modalState\.setError\('Please enter a valid quantity greater than zero'\);\s*return;/.test(src),
+    'Missing early return after quantity validation'
+  );
+  assert.ok(
+    /modalState\.setError\(`Cannot use more than current stock \(\$\{part\.quantity_on_hand\} pcs\)`\);\s*return;/.test(src),
+    'Missing early return after stock validation'
+  );
+});
+
+check("31. LogPartUseModal calls modalState.submit( with fallback 'Failed to update part', payload shape, and await onSuccess(payload) inside submit fn", () => {
+  const src = fs.readFileSync(logPartUseModalPath, 'utf8');
+  const submitStart = src.indexOf('modalState.submit(');
+  assert.ok(submitStart !== -1, 'Missing modalState.submit(');
+  const submitBlock = src.slice(submitStart, src.indexOf("'Failed to update part'", submitStart) + 30);
+  assert.ok(submitBlock.includes("'Failed to update part'"), "Missing 'Failed to update part' fallback");
+  const expectedOrder = [
+    'mode,',
+    'quantity: numericQty,',
+    'reason,',
+    'payload.job_id =',
+    'payload.stockpile_id =',
+    'await onSuccess(payload);',
+  ];
+  let lastIdx = -1;
+  for (const token of expectedOrder) {
+    const idx = submitBlock.indexOf(token, lastIdx + 1);
+    assert.ok(idx !== -1, `Missing or out-of-order token in submit block: ${token}`);
+    lastIdx = idx;
+  }
+});
+
+check('32. LogPartUseModal renders <ModalError message={modalState.error} /> before button row and uses modalState.submitting on both buttons', () => {
+  const src = fs.readFileSync(logPartUseModalPath, 'utf8');
+  const errIdx = src.indexOf('<ModalError message={modalState.error} />');
+  const btnRowIdx = src.indexOf('<div className="flex gap-2 pt-2">');
+  assert.ok(errIdx !== -1, 'Missing <ModalError message={modalState.error} />');
+  assert.ok(btnRowIdx !== -1, 'Missing button row <div className="flex gap-2 pt-2">');
+  assert.ok(errIdx < btnRowIdx, '<ModalError message={modalState.error} /> must appear before button row');
+  const disabledMatches = src.match(/disabled=\{modalState\.submitting\}/g) || [];
+  assert.equal(disabledMatches.length, 2, `Expected 2 disabled={modalState.submitting} buttons, got ${disabledMatches.length}`);
+  assert.ok(
+    src.includes("modalState.submitting") &&
+    src.includes("'Adding to Stash...'") &&
+    src.includes("'Recording...'") &&
+    src.includes("'Add to Stash'") &&
+    src.includes("'Record Usage'"),
+    'Submit button missing 4-way modalState.submitting text'
+  );
+});
+
+check('33. GUARD: LogPartUseModal takes NO open prop / if (!open) return null; and both parents still conditionally render it on activePartForUsage', () => {
+  const modalSrc = fs.readFileSync(logPartUseModalPath, 'utf8');
+  const stockpileSrc = fs.readFileSync(stockpileViewPath, 'utf8');
+  const partsSrc = fs.readFileSync(partsViewPath, 'utf8');
+  assert.ok(!/\bopen\s*:\s*boolean\b/.test(modalSrc), 'LogPartUseModal.tsx must not declare open: boolean');
+  assert.ok(!modalSrc.includes('if (!open) return null;'), 'LogPartUseModal.tsx must not have if (!open) return null;');
+  assert.ok(stockpileSrc.includes('{activePartForUsage && (') && stockpileSrc.includes('onClose={() => setActivePartForUsage(null)}'), 'StockpileInventoryView.tsx missing conditional activePartForUsage render');
+  assert.ok(partsSrc.includes('{activePartForUsage && (') && partsSrc.includes('onClose={() => setActivePartForUsage(null)}'), 'PartsView.tsx missing conditional activePartForUsage render');
 });
 
 console.log(`\nuseModalState Tests: ${passes} Passed, ${failures} Failed`);

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
+import { useModalState } from '../../hooks/useModalState';
 import { Modal } from '../ui/Modal';
 import Button from '../ui/Button';
+import { ModalError } from '../common/ModalError';
 import type { PartRecord, Stockpile } from '../../types/domain';
 
 export interface LogPartUseResult {
@@ -41,26 +43,22 @@ export const LogPartUseModal: React.FC<LogPartUseModalProps> = ({
       ? 'Restocked inventory / salvaged spare'
       : 'Installed part during service visit'
   );
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const modalState = useModalState();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const numericQty = typeof quantity === 'number' ? quantity : parseInt(String(quantity), 10);
     if (!numericQty || isNaN(numericQty) || numericQty <= 0) {
-      setError('Please enter a valid quantity greater than zero');
+      modalState.setError('Please enter a valid quantity greater than zero');
       return;
     }
 
     if (mode === 'use' && numericQty > part.quantity_on_hand) {
-      setError(`Cannot use more than current stock (${part.quantity_on_hand} pcs)`);
+      modalState.setError(`Cannot use more than current stock (${part.quantity_on_hand} pcs)`);
       return;
     }
 
-    setSubmitting(true);
-    setError(null);
-
-    try {
+    await modalState.submit(async () => {
       const payload: LogPartUseResult = {
         mode,
         quantity: numericQty,
@@ -74,11 +72,8 @@ export const LogPartUseModal: React.FC<LogPartUseModalProps> = ({
         payload.stockpile_id = parseInt(stockpileId, 10);
       }
 
-      onSuccess(payload);
-    } catch (err: any) {
-      setError(err.message || 'Failed to update part');
-      setSubmitting(false);
-    }
+      await onSuccess(payload);
+    }, 'Failed to update part');
   };
 
   const parsedQty = typeof quantity === 'number' ? quantity : (parseInt(String(quantity), 10) || 0);
@@ -141,11 +136,7 @@ export const LogPartUseModal: React.FC<LogPartUseModalProps> = ({
           </button>
         </div>
 
-        {error && (
-          <div className="p-3 text-xs bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300 rounded-xl">
-            {error}
-          </div>
-        )}
+        <ModalError message={modalState.error} />
 
         <div className="p-3 rounded-xl bg-gray-50 dark:bg-neutral-800 space-y-1 text-xs">
           <div className="flex justify-between">
@@ -241,11 +232,11 @@ export const LogPartUseModal: React.FC<LogPartUseModalProps> = ({
         </div>
 
         <div className="flex gap-2 pt-2">
-          <Button type="button" variant="ghost" onClick={onClose} disabled={submitting} className="flex-1 min-h-[44px]">
+          <Button type="button" variant="ghost" onClick={onClose} disabled={modalState.submitting} className="flex-1 min-h-[44px]">
             Cancel
           </Button>
-          <Button type="submit" variant="primary" disabled={submitting} className="flex-1 min-h-[44px]">
-            {submitting
+          <Button type="submit" variant="primary" disabled={modalState.submitting} className="flex-1 min-h-[44px]">
+            {modalState.submitting
               ? (mode === 'restock' ? 'Adding to Stash...' : 'Recording...')
               : (mode === 'restock' ? 'Add to Stash' : 'Record Usage')}
           </Button>
