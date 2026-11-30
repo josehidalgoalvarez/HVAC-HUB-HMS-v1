@@ -15,6 +15,8 @@ const partsViewPath = path.resolve('components/parts/PartsView.tsx');
 const addPartModalPath = path.resolve('components/parts/AddPartModal.tsx');
 const stockTransferModalPath = path.resolve('components/parts/StockTransferModal.tsx');
 const harvestTransferModalPath = path.resolve('components/parts/HarvestTransferModal.tsx');
+const intakeModalPath = path.resolve('components/tickets/TicketIntakeModal.tsx');
+const ticketListViewPath = path.resolve('components/tickets/TicketListView.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -797,6 +799,77 @@ check('53. GUARD: HarvestTransferModal.tsx still takes isOpen: boolean and retur
   const src = fs.readFileSync(harvestTransferModalPath, 'utf8');
   assert.ok(/\bisOpen:\s*boolean\b/.test(src), 'HarvestTransferModal.tsx missing isOpen: boolean prop');
   assert.ok(src.includes('if (!isOpen) return null;'), 'HarvestTransferModal.tsx missing if (!isOpen) return null;');
+});
+
+check('54. TicketIntakeModal imports useModalState and ModalError, declares modalState = useModalState(), and has NO loading / error useState', () => {
+  const src = fs.readFileSync(intakeModalPath, 'utf8');
+  assert.ok(
+    /import\s*\{[^}]*\buseModalState\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/hooks\/useModalState['"]/.test(src),
+    'TicketIntakeModal.tsx does not import useModalState'
+  );
+  assert.ok(
+    /import\s*\{[^}]*\bModalError\b[^}]*\}\s*from\s*['"]\.\.\/common\/ModalError['"]/.test(src),
+    'TicketIntakeModal.tsx does not import ModalError'
+  );
+  assert.ok(/const\s+modalState\s*=\s*useModalState\(\)/.test(src), 'Missing const modalState = useModalState()');
+  assert.ok(!/\bconst\s+\[\s*loading\b/.test(src), 'TicketIntakeModal.tsx must not declare const [loading');
+  assert.ok(!/\bconst\s+\[\s*error\b/.test(src), 'TicketIntakeModal.tsx must not declare const [error');
+  assert.ok(!/\balert\(/.test(src), 'TicketIntakeModal.tsx must have zero alert( calls');
+});
+
+check("55. TicketIntakeModal empty-intake validation calls modalState.setError('Please provide a screenshot photo, verbatim text, or verified scope.') verbatim before submit(", () => {
+  const src = fs.readFileSync(intakeModalPath, 'utf8');
+  const errCall = "modalState.setError('Please provide a screenshot photo, verbatim text, or verified scope.');";
+  const idxErr = src.indexOf(errCall);
+  const idxSubmit = src.indexOf('modalState.submit(');
+  assert.ok(idxErr !== -1, 'Missing verbatim modalState.setError for empty intake');
+  assert.ok(idxSubmit !== -1, 'Missing modalState.submit(');
+  assert.ok(idxErr < idxSubmit, 'Validation setError must precede modalState.submit(');
+});
+
+check("56. TicketIntakeModal handleSubmit calls modalState.submit( with fallback 'Intake failed. Please check connection.', await compressImageToBlob, await intakeTicket(formData), and synchronous onSuccess(created)", () => {
+  const src = fs.readFileSync(intakeModalPath, 'utf8');
+  const submitStart = src.indexOf('modalState.submit(');
+  assert.ok(submitStart !== -1, 'Missing modalState.submit(');
+  const submitBlock = src.slice(submitStart, src.indexOf("'Intake failed. Please check connection.'", submitStart) + 45);
+  assert.ok(submitBlock.includes("'Intake failed. Please check connection.'"), "Missing 'Intake failed. Please check connection.' fallback");
+  const idxCompress = submitBlock.indexOf('await compressImageToBlob');
+  const idxIntake = submitBlock.indexOf('await apiClient.intakeTicket(formData)');
+  const idxSuccess = submitBlock.indexOf('onSuccess(created);');
+  assert.ok(idxCompress !== -1, 'Missing await compressImageToBlob inside submit fn');
+  assert.ok(idxIntake !== -1, 'Missing await apiClient.intakeTicket(formData) inside submit fn');
+  assert.ok(idxSuccess !== -1, 'Missing onSuccess(created); inside submit fn');
+  assert.ok(idxCompress < idxIntake && idxIntake < idxSuccess, 'compressImageToBlob -> intakeTicket -> onSuccess order violated');
+  assert.ok(!/await\s+onSuccess\(/.test(submitBlock), 'onSuccess(created) must remain synchronous (not awaited)');
+});
+
+check("57. TicketIntakeModal renders <ModalError message={modalState.error} /> before <form and uses modalState.submitting for both buttons", () => {
+  const src = fs.readFileSync(intakeModalPath, 'utf8');
+  const errIdx = src.indexOf('<ModalError message={modalState.error} />');
+  const formIdx = src.indexOf('<form onSubmit={handleSubmit}');
+  assert.ok(errIdx !== -1, 'Missing <ModalError message={modalState.error} />');
+  assert.ok(formIdx !== -1, 'Missing <form onSubmit={handleSubmit}');
+  assert.ok(errIdx < formIdx, '<ModalError message={modalState.error} /> must appear before <form');
+  const disabledMatches = src.match(/disabled=\{modalState\.submitting\}/g) || [];
+  assert.equal(disabledMatches.length, 2, `Expected 2 disabled={modalState.submitting} buttons, got ${disabledMatches.length}`);
+  assert.ok(
+    src.includes("{modalState.submitting ? 'Submitting...' : 'Create Ticket (<2m)'}"),
+    "Submit button missing {modalState.submitting ? 'Submitting...' : 'Create Ticket (<2m)'}"
+  );
+});
+
+check('58. GUARD: TicketListView still conditionally renders TicketIntakeModal on isIntakeOpen with NO intakeModal hook', () => {
+  const src = fs.readFileSync(ticketListViewPath, 'utf8');
+  assert.ok(src.includes('const [isIntakeOpen, setIsIntakeOpen] = useState(false);'), 'TicketListView.tsx missing isIntakeOpen useState(false)');
+  assert.ok(src.includes('{isIntakeOpen && (') && src.includes('<TicketIntakeModal'), 'TicketListView.tsx missing conditional <TicketIntakeModal render');
+  assert.ok(!/\bintakeModal\b/.test(src), 'TicketListView.tsx must not declare intakeModal');
+});
+
+check('59. GUARD: TicketIntakeModal still takes onClose/onSuccess props and has NO isOpen prop', () => {
+  const src = fs.readFileSync(intakeModalPath, 'utf8');
+  assert.ok(/\bonClose:\s*\(\)\s*=>\s*void/.test(src), 'TicketIntakeModal.tsx missing onClose prop');
+  assert.ok(/\bonSuccess:\s*\(ticket:\s*Ticket\)\s*=>\s*void/.test(src), 'TicketIntakeModal.tsx missing onSuccess prop');
+  assert.ok(!/\bisOpen\b/.test(src), 'TicketIntakeModal.tsx must not declare isOpen prop');
 });
 
 console.log(`\nuseModalState Tests: ${passes} Passed, ${failures} Failed`);

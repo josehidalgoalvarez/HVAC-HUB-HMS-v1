@@ -1,7 +1,9 @@
 import React, { useState, useRef, useMemo } from 'react';
+import { useModalState } from '../../hooks/useModalState';
 import { Modal } from '../ui/Modal';
 import Button from '../ui/Button';
 import { TextInput, Select, Textarea } from '../common/FormFields';
+import { ModalError } from '../common/ModalError';
 import { useData } from '../../hooks/useData';
 import { apiClient } from '../../src/api/client';
 import { compressImageToBlob } from '../../utils/imageUtils';
@@ -20,6 +22,7 @@ export const TicketIntakeModal: React.FC<TicketIntakeModalProps> = ({
   defaultBuildingId = '1',
   defaultUnitId = '',
 }) => {
+  const modalState = useModalState();
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [verbatimText, setVerbatimText] = useState('');
@@ -29,8 +32,6 @@ export const TicketIntakeModal: React.FC<TicketIntakeModalProps> = ({
   const [buildingId, setBuildingId] = useState(defaultBuildingId);
   const [unitId, setUnitId] = useState(defaultUnitId);
   const [applianceId, setApplianceId] = useState<string | number | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const { units, getUnitAppliances } = useData();
 
@@ -58,14 +59,11 @@ export const TicketIntakeModal: React.FC<TicketIntakeModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!verbatimText.trim() && !verifiedScope.trim() && !photoFile) {
-      setError('Please provide a screenshot photo, verbatim text, or verified scope.');
+      modalState.setError('Please provide a screenshot photo, verbatim text, or verified scope.');
       return;
     }
 
-    setLoading(true);
-    setError(null);
-
-    try {
+    await modalState.submit(async () => {
       const formData = new FormData();
       if (photoFile) {
         // Compress photo using client image pipeline (cap 1600px, 0.7 quality)
@@ -93,12 +91,7 @@ export const TicketIntakeModal: React.FC<TicketIntakeModalProps> = ({
 
       const created = await apiClient.intakeTicket(formData);
       onSuccess(created);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Intake failed. Please check connection.';
-      setError(msg);
-    } finally {
-      setLoading(false);
-    }
+    }, 'Intake failed. Please check connection.');
   };
 
   return (
@@ -119,12 +112,7 @@ export const TicketIntakeModal: React.FC<TicketIntakeModalProps> = ({
         </button>
       </div>
 
-      {error && (
-        <div className="mt-3 p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-xl text-xs text-brand-red flex items-center gap-2">
-          <span aria-hidden="true" className="material-symbols-outlined text-base">error</span>
-          <span>{error}</span>
-        </div>
-      )}
+      <ModalError message={modalState.error} />
 
       <form onSubmit={handleSubmit} className="mt-4 space-y-4">
         {/* Photo Upload Area */}
@@ -293,7 +281,7 @@ export const TicketIntakeModal: React.FC<TicketIntakeModalProps> = ({
             variant="secondary"
             onClick={onClose}
             className="flex-1 py-3 text-sm"
-            disabled={loading}
+            disabled={modalState.submitting}
           >
             Cancel
           </Button>
@@ -301,9 +289,9 @@ export const TicketIntakeModal: React.FC<TicketIntakeModalProps> = ({
             type="submit"
             variant="primary"
             className="flex-1 py-3 text-sm shadow-md"
-            disabled={loading}
+            disabled={modalState.submitting}
           >
-            {loading ? 'Submitting...' : 'Create Ticket (<2m)'}
+            {modalState.submitting ? 'Submitting...' : 'Create Ticket (<2m)'}
           </Button>
         </div>
       </form>

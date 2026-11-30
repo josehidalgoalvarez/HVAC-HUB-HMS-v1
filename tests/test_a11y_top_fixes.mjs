@@ -165,12 +165,11 @@ for (const fpath of allTsx) {
   }
 }
 
-// Floor lowered 669 -> 668 (Nov 28): the EmptyState/LoadingState series consolidates literal
-// material-symbols spans from views into shared kit components, and 668 is the total after
-// migrating the WatchesView outlier (search icon span).
+// Floor lowered 668 -> 667 (Nov 30): TicketIntakeModal migration (useModalState run 9)
+// replaces the inline error banner with message-only ModalError, removing the banner's ONE error icon span.
 // Assertion 5.2 (aria-hidden) is unchanged and remains the real accessibility check.
 assert(
-  totalGlyphSpans >= 668,
+  totalGlyphSpans >= 667,
   `5.1 Checked material-symbols glyph spans across codebase (total: ${totalGlyphSpans})`
 );
 assert(
