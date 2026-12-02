@@ -17,6 +17,8 @@ const stockTransferModalPath = path.resolve('components/parts/StockTransferModal
 const harvestTransferModalPath = path.resolve('components/parts/HarvestTransferModal.tsx');
 const intakeModalPath = path.resolve('components/tickets/TicketIntakeModal.tsx');
 const ticketListViewPath = path.resolve('components/tickets/TicketListView.tsx');
+const closeBlockModalPath = path.resolve('components/runsheets/CloseBlockModal.tsx');
+const dayPlanViewPath = path.resolve('components/runsheets/DayPlanView.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -870,6 +872,79 @@ check('59. GUARD: TicketIntakeModal still takes onClose/onSuccess props and has 
   assert.ok(/\bonClose:\s*\(\)\s*=>\s*void/.test(src), 'TicketIntakeModal.tsx missing onClose prop');
   assert.ok(/\bonSuccess:\s*\(ticket:\s*Ticket\)\s*=>\s*void/.test(src), 'TicketIntakeModal.tsx missing onSuccess prop');
   assert.ok(!/\bisOpen\b/.test(src), 'TicketIntakeModal.tsx must not declare isOpen prop');
+});
+
+check('60. CloseBlockModal imports useModalState and ModalError, declares modalState = useModalState(), and has NO loading / error useState', () => {
+  const src = fs.readFileSync(closeBlockModalPath, 'utf8');
+  assert.ok(
+    /import\s*\{[^}]*\buseModalState\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/hooks\/useModalState['"]/.test(src),
+    'CloseBlockModal.tsx does not import useModalState'
+  );
+  assert.ok(
+    /import\s*\{[^}]*\bModalError\b[^}]*\}\s*from\s*['"]\.\.\/common\/ModalError['"]/.test(src),
+    'CloseBlockModal.tsx does not import ModalError'
+  );
+  assert.ok(/const\s+modalState\s*=\s*useModalState\(\)/.test(src), 'Missing const modalState = useModalState()');
+  assert.ok(!/\bconst\s+\[\s*loading\b/.test(src), 'CloseBlockModal.tsx must not declare const [loading');
+  assert.ok(!/\bconst\s+\[\s*error\b/.test(src), 'CloseBlockModal.tsx must not declare const [error');
+  assert.ok(!/\balert\(/.test(src), 'CloseBlockModal.tsx must have zero alert( calls');
+});
+
+check("61. CloseBlockModal minutes validation calls modalState.setError('Actual minutes must be greater than 0') verbatim before submit(", () => {
+  const src = fs.readFileSync(closeBlockModalPath, 'utf8');
+  const errCall = "modalState.setError('Actual minutes must be greater than 0');";
+  const idxErr = src.indexOf(errCall);
+  const idxSubmit = src.indexOf('modalState.submit(');
+  assert.ok(idxErr !== -1, 'Missing verbatim modalState.setError for actualMinutes <= 0');
+  assert.ok(idxSubmit !== -1, 'Missing modalState.submit(');
+  assert.ok(idxErr < idxSubmit, 'Validation setError must precede modalState.submit(');
+});
+
+check("62. CloseBlockModal handleSubmit calls modalState.submit( with fallback 'Failed to close block', await updateRunSheetBlock, status: 'completed', and synchronous onSuccess(updated)", () => {
+  const src = fs.readFileSync(closeBlockModalPath, 'utf8');
+  const submitStart = src.indexOf('modalState.submit(');
+  assert.ok(submitStart !== -1, 'Missing modalState.submit(');
+  const submitBlock = src.slice(submitStart, src.indexOf("'Failed to close block'", submitStart) + 30);
+  assert.ok(submitBlock.includes("'Failed to close block'"), "Missing 'Failed to close block' fallback");
+  const idxApi = submitBlock.indexOf('await apiClient.updateRunSheetBlock(runSheetId, block.id,');
+  const idxStatus = submitBlock.indexOf("status: 'completed',");
+  const idxSuccess = submitBlock.indexOf('onSuccess(updated);');
+  assert.ok(idxApi !== -1, 'Missing await apiClient.updateRunSheetBlock(runSheetId, block.id, inside submit fn');
+  assert.ok(idxStatus !== -1, "Missing status: 'completed', inside submit fn");
+  assert.ok(idxSuccess !== -1, 'Missing onSuccess(updated); inside submit fn');
+  assert.ok(idxApi < idxStatus && idxStatus < idxSuccess, 'updateRunSheetBlock -> status: completed -> onSuccess order violated');
+  assert.ok(!/await\s+onSuccess\(/.test(submitBlock), 'onSuccess(updated) must remain synchronous (not awaited)');
+});
+
+check("63. CloseBlockModal renders <ModalError message={modalState.error} /> before summary box and uses modalState.submitting for both buttons", () => {
+  const src = fs.readFileSync(closeBlockModalPath, 'utf8');
+  const errIdx = src.indexOf('<ModalError message={modalState.error} />');
+  const summaryIdx = src.indexOf('{/* Estimate vs Actual Summary Box */}');
+  assert.ok(errIdx !== -1, 'Missing <ModalError message={modalState.error} />');
+  assert.ok(summaryIdx !== -1, 'Missing Estimate vs Actual Summary Box');
+  assert.ok(errIdx < summaryIdx, '<ModalError message={modalState.error} /> must appear before summary box');
+  const disabledMatches = src.match(/disabled=\{modalState\.submitting\}/g) || [];
+  assert.equal(disabledMatches.length, 2, `Expected 2 disabled={modalState.submitting} buttons, got ${disabledMatches.length}`);
+  assert.ok(
+    src.includes("{modalState.submitting ? 'Saving...' : 'Complete Block'}"),
+    "Submit button missing {modalState.submitting ? 'Saving...' : 'Complete Block'}"
+  );
+});
+
+check('64. GUARD: DayPlanView still conditionally renders CloseBlockModal on closingBlock with NO closeBlockModal hook', () => {
+  const src = fs.readFileSync(dayPlanViewPath, 'utf8');
+  assert.ok(src.includes('const [closingBlock, setClosingBlock] = useState<RunSheetBlock | null>(null);'), 'DayPlanView.tsx missing closingBlock state');
+  assert.ok(src.includes('{closingBlock && activeRunSheet && (') && src.includes('<CloseBlockModal'), 'DayPlanView.tsx missing conditional <CloseBlockModal render');
+  assert.ok(!/\bcloseBlockModal\b/.test(src), 'DayPlanView.tsx must not declare closeBlockModal');
+});
+
+check('65. GUARD: CloseBlockModal still takes runSheetId/block/onClose/onSuccess props and has NO isOpen prop', () => {
+  const src = fs.readFileSync(closeBlockModalPath, 'utf8');
+  assert.ok(/\brunSheetId:\s*string\s*\|\s*number\b/.test(src), 'CloseBlockModal.tsx missing runSheetId prop');
+  assert.ok(/\bblock:\s*RunSheetBlock\b/.test(src), 'CloseBlockModal.tsx missing block prop');
+  assert.ok(/\bonClose:\s*\(\)\s*=>\s*void/.test(src), 'CloseBlockModal.tsx missing onClose prop');
+  assert.ok(/\bonSuccess:\s*\(updatedBlock:\s*RunSheetBlock\)\s*=>\s*void/.test(src), 'CloseBlockModal.tsx missing onSuccess prop');
+  assert.ok(!/\bisOpen\b/.test(src), 'CloseBlockModal.tsx must not declare isOpen prop');
 });
 
 console.log(`\nuseModalState Tests: ${passes} Passed, ${failures} Failed`);

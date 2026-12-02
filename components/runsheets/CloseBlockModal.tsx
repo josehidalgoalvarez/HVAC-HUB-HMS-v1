@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Modal } from '../ui/Modal';
 import Button from '../ui/Button';
 import { TextInput } from '../common/FormFields';
+import { ModalError } from '../common/ModalError';
+import { useModalState } from '../../hooks/useModalState';
 import { apiClient } from '../../src/api/client';
 import type { RunSheetBlock } from '../../types/domain';
 
@@ -22,34 +24,25 @@ export const CloseBlockModal: React.FC<CloseBlockModalProps> = ({
     block.actual_minutes ?? block.estimated_minutes ?? 45
   );
   const [reason, setReason] = useState('Completed scheduled visit block');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const modalState = useModalState();
 
   const presets = [15, 30, 45, 60, 90, 120];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (actualMinutes <= 0) {
-      setError('Actual minutes must be greater than 0');
+      modalState.setError('Actual minutes must be greater than 0');
       return;
     }
 
-    setLoading(true);
-    setError(null);
-
-    try {
+    await modalState.submit(async () => {
       const updated = await apiClient.updateRunSheetBlock(runSheetId, block.id, {
         status: 'completed',
         actual_minutes: actualMinutes,
         reason: reason.trim() || 'Block closed with actual minutes',
       });
       onSuccess(updated);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to close block';
-      setError(msg);
-    } finally {
-      setLoading(false);
-    }
+    }, 'Failed to close block');
   };
 
   const est = block.estimated_minutes ?? 45;
@@ -76,11 +69,7 @@ export const CloseBlockModal: React.FC<CloseBlockModalProps> = ({
       </div>
 
       <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-        {error && (
-          <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl text-xs text-brand-red font-semibold">
-            {error}
-          </div>
-        )}
+        <ModalError message={modalState.error} />
 
         {/* Estimate vs Actual Summary Box */}
         <div className="p-3 bg-gray-50 dark:bg-gray-900/60 rounded-xl border border-gray-100 dark:border-gray-800 grid grid-cols-3 gap-2 text-center">
@@ -164,6 +153,7 @@ export const CloseBlockModal: React.FC<CloseBlockModalProps> = ({
             type="button"
             variant="secondary"
             onClick={onClose}
+            disabled={modalState.submitting}
             className="flex-1 py-2.5 text-xs"
           >
             Cancel
@@ -171,10 +161,10 @@ export const CloseBlockModal: React.FC<CloseBlockModalProps> = ({
           <Button
             type="submit"
             variant="primary"
-            disabled={loading}
+            disabled={modalState.submitting}
             className="flex-1 py-2.5 text-xs shadow-md bg-primary hover:bg-blue-600"
           >
-            {loading ? 'Saving...' : 'Complete Block'}
+            {modalState.submitting ? 'Saving...' : 'Complete Block'}
           </Button>
         </div>
       </form>
