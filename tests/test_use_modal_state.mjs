@@ -22,6 +22,8 @@ const dayPlanViewPath = path.resolve('components/runsheets/DayPlanView.tsx');
 const snoozeModalPath = path.resolve('components/watches/SnoozeModal.tsx');
 const watchesViewPath = path.resolve('components/watches/WatchesView.tsx');
 const createWatchModalPath = path.resolve('components/watches/CreateWatchModal.tsx');
+const adminLoginModalPath = path.resolve('components/profile/components/AdminLoginModal.tsx');
+const profileViewPath = path.resolve('components/profile/ProfileView.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -1101,6 +1103,72 @@ check('77. GUARD: The four non-modal alerts STILL exist in WatchesView (Evaluati
   assert.ok(src.includes('alert(`Failed to acknowledge:'), 'WatchesView.tsx missing Failed to acknowledge alert');
   assert.ok(src.includes('alert(`Failed to resolve:'), 'WatchesView.tsx missing Failed to resolve alert');
   assert.ok(src.includes('alert(`Failed to reactivate:'), 'WatchesView.tsx missing Failed to reactivate alert');
+});
+
+check('78. AdminLoginModal imports useModalState and ModalError, declares modalState = useModalState(), and has NO loginError / isSubmitting useState', () => {
+  const src = fs.readFileSync(adminLoginModalPath, 'utf8');
+  assert.ok(
+    /import\s*\{[^}]*\buseModalState\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/\.\.\/hooks\/useModalState['"]/.test(src),
+    'AdminLoginModal.tsx does not import useModalState'
+  );
+  assert.ok(
+    /import\s*\{[^}]*\bModalError\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/common\/ModalError['"]/.test(src),
+    'AdminLoginModal.tsx does not import ModalError'
+  );
+  assert.ok(/const\s+modalState\s*=\s*useModalState\(\)/.test(src), 'Missing const modalState = useModalState()');
+  assert.ok(!/\bconst\s+\[\s*loginError\b/.test(src), 'AdminLoginModal.tsx must not declare const [loginError');
+  assert.ok(!/\bconst\s+\[\s*isSubmitting\b/.test(src), 'AdminLoginModal.tsx must not declare const [isSubmitting');
+});
+
+check("79. AdminLoginModal handleLoginSubmit uses modalState.submit( with fallback 'Login failed' in useApi branch and modalState.setError('Invalid username or password.') in offline fallback", () => {
+  const src = fs.readFileSync(adminLoginModalPath, 'utf8');
+  const submitStart = src.indexOf('modalState.submit(');
+  assert.ok(submitStart !== -1, 'Missing modalState.submit(');
+  const submitBlock = src.slice(submitStart, src.indexOf("'Login failed'", submitStart) + 20);
+  assert.ok(submitBlock.includes("'Login failed'"), "Missing 'Login failed' fallback");
+  assert.ok(submitBlock.includes('await apiClient.login(email, password);'), 'Missing await apiClient.login(email, password)');
+  assert.ok(submitBlock.includes('await apiClient.getTickets();'), 'Missing await apiClient.getTickets()');
+  assert.ok(
+    src.includes("modalState.setError('Invalid username or password.');"),
+    "Missing verbatim modalState.setError('Invalid username or password.')"
+  );
+});
+
+check("80. AdminLoginModal renders <ModalError message={modalState.error} /> inside <form before submit button and uses modalState.submitting for both buttons (with 'Verifying...' on submit)", () => {
+  const src = fs.readFileSync(adminLoginModalPath, 'utf8');
+  const formIdx = src.indexOf('<form onSubmit={handleLoginSubmit}');
+  const errIdx = src.indexOf('<ModalError message={modalState.error} />');
+  const submitIdx = src.indexOf('type="submit"');
+  assert.ok(formIdx !== -1, 'Missing <form onSubmit={handleLoginSubmit}');
+  assert.ok(errIdx !== -1, 'Missing <ModalError message={modalState.error} />');
+  assert.ok(submitIdx !== -1, 'Missing submit button');
+  assert.ok(formIdx < errIdx && errIdx < submitIdx, '<ModalError message={modalState.error} /> must appear inside <form before submit button');
+  const disabledMatches = src.match(/disabled=\{modalState\.submitting\}/g) || [];
+  assert.equal(disabledMatches.length, 2, `Expected 2 disabled={modalState.submitting} buttons, got ${disabledMatches.length}`);
+  assert.ok(
+    src.includes("{modalState.submitting ? 'Verifying...' : 'Unlock'}"),
+    "Submit button missing {modalState.submitting ? 'Verifying...' : 'Unlock'}"
+  );
+});
+
+check('81. GUARD: ProfileView still conditionally renders AdminLoginModal on showLoginModal with NO loginModal hook', () => {
+  const src = fs.readFileSync(profileViewPath, 'utf8');
+  assert.ok(src.includes('const [showLoginModal, setShowLoginModal] = useState(false);'), 'ProfileView.tsx missing showLoginModal state');
+  assert.ok(src.includes('{showLoginModal && (') && src.includes('<AdminLoginModal'), 'ProfileView.tsx missing conditional <AdminLoginModal render');
+  assert.ok(!/\bloginModal\b/.test(src), 'ProfileView.tsx must not declare loginModal');
+});
+
+check('82. GUARD: AdminLoginModal still takes onClose/onSuccess props and has NO isOpen prop', () => {
+  const src = fs.readFileSync(adminLoginModalPath, 'utf8');
+  assert.ok(/\bonClose:\s*\(\)\s*=>\s*void/.test(src), 'AdminLoginModal.tsx missing onClose prop');
+  assert.ok(/\bonSuccess:\s*\(\)\s*=>\s*void/.test(src), 'AdminLoginModal.tsx missing onSuccess prop');
+  assert.ok(!/\bisOpen\b/.test(src), 'AdminLoginModal.tsx must not declare isOpen prop');
+});
+
+check('83. GUARD: AdminLoginModal preserves both success alert( calls (Logged in as and Edit mode enabled.)', () => {
+  const src = fs.readFileSync(adminLoginModalPath, 'utf8');
+  assert.ok(src.includes('alert(`Logged in as ${loginResult.user.name} (${loginResult.user.role}).`);'), 'Missing Logged in as alert');
+  assert.ok(src.includes('alert("Edit mode enabled.");'), 'Missing Edit mode enabled alert');
 });
 
 console.log(`\nuseModalState Tests: ${passes} Passed, ${failures} Failed`);

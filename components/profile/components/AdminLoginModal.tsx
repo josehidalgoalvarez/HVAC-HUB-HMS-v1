@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { Modal } from '../../ui/Modal';
+import { ModalError } from '../../common/ModalError';
+import { useModalState } from '../../../hooks/useModalState';
 
 import { apiClient } from '../../../src/api/client';
 
@@ -11,18 +13,16 @@ interface AdminLoginModalProps {
 export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onClose, onSuccess }) => {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
-    const [loginError, setLoginError] = useState('');
-    const [isSubmitting, setIsSubmitting] = useState(false);
+    const modalState = useModalState();
 
     const handleLoginSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        setLoginError('');
+        modalState.setError(null);
 
         const useApi = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_USE_API === 'true');
 
         if (useApi) {
-            try {
-                setIsSubmitting(true);
+            await modalState.submit(async () => {
                 const email = username.includes('@') ? username : `${username}@hvachome.local`;
                 const loginResult = await apiClient.login(email, password);
                 if (loginResult && loginResult.token) {
@@ -32,15 +32,9 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onClose, onSuc
                     setUsername('');
                     setPassword('');
                     alert(`Logged in as ${loginResult.user.name} (${loginResult.user.role}).`);
-                    return;
                 }
-            } catch (err: unknown) {
-                const msg = err instanceof Error ? err.message : 'Login failed';
-                setLoginError(msg);
-                return;
-            } finally {
-                setIsSubmitting(false);
-            }
+            }, 'Login failed');
+            return;
         }
 
         // Offline / v1 local fallback
@@ -48,10 +42,10 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onClose, onSuc
             onSuccess();
             setUsername('');
             setPassword('');
-            setLoginError('');
+            modalState.setError(null);
             alert("Edit mode enabled.");
         } else {
-            setLoginError('Invalid username or password.');
+            modalState.setError('Invalid username or password.');
         }
     };
 
@@ -88,21 +82,20 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onClose, onSuc
                     />
                 </div>
 
-                {loginError && (
-                    <p className="text-xs text-brand-red font-bold text-center">{loginError}</p>
-                )}
+                <ModalError message={modalState.error} />
 
                 <button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={modalState.submitting}
                     className="w-full bg-brand-black dark:bg-white text-white dark:text-brand-black font-bold py-3 rounded-xl hover:opacity-90 transition-opacity mt-2 disabled:opacity-50"
                 >
-                    {isSubmitting ? 'Verifying...' : 'Unlock'}
+                    {modalState.submitting ? 'Verifying...' : 'Unlock'}
                 </button>
             </form>
 
             <button
                 onClick={onClose}
+                disabled={modalState.submitting}
                 className="w-full mt-4 text-xs font-bold text-text-sub-light dark:text-text-sub-dark hover:text-brand-black dark:hover:text-white"
             >
                 Cancel
