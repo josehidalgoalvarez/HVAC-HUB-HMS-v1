@@ -115,14 +115,10 @@ export const WatchesView: React.FC<WatchesViewProps> = ({ onBack }) => {
   };
 
   const handleCreateWatch = async (data: Partial<WatchRecord>) => {
-    try {
-      await apiClient.createWatch(data);
-      setFeedbackMessage('New watch created successfully');
-      setTimeout(() => setFeedbackMessage(null), 3000);
-      await loadData();
-    } catch (err: any) {
-      alert(`Failed to create watch: ${err.message}`);
-    }
+    await apiClient.createWatch(data);
+    setFeedbackMessage('New watch created successfully');
+    setTimeout(() => setFeedbackMessage(null), 3000);
+    await loadData();
   };
 
   const filteredWatches = watches.filter((w) => {

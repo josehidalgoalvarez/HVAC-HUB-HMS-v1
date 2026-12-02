@@ -1018,11 +1018,89 @@ check('70. GUARD: WatchesView still renders SnoozeModal with isOpen={selectedWat
   assert.ok(src.includes('onConfirmSnooze={handleSnooze}'), 'WatchesView.tsx missing onConfirmSnooze={handleSnooze}');
 });
 
-check('71. GUARD: CreateWatchModal + handleCreateWatch UNTOUCHED in this run', () => {
+check('71. CreateWatchModal + handleCreateWatch migrated in run 12 (supersedes run 11 untouched guard)', () => {
   const viewSrc = fs.readFileSync(watchesViewPath, 'utf8');
   const modalSrc = fs.readFileSync(createWatchModalPath, 'utf8');
-  assert.ok(viewSrc.includes('alert(`Failed to create watch'), 'WatchesView.tsx handleCreateWatch must keep alert(`Failed to create watch');
-  assert.ok(/\bisSubmitting\b/.test(modalSrc), 'CreateWatchModal.tsx must still have isSubmitting');
+  assert.ok(!viewSrc.includes('alert(`Failed to create watch'), 'WatchesView.tsx handleCreateWatch must no longer have alert(`Failed to create watch');
+  assert.ok(/useModalState\(\)/.test(modalSrc), 'CreateWatchModal.tsx must use useModalState()');
+});
+
+check('72. CreateWatchModal imports useModalState and ModalError, declares modalState = useModalState() BEFORE the early return, and has NO isSubmitting useState', () => {
+  const src = fs.readFileSync(createWatchModalPath, 'utf8');
+  assert.ok(
+    /import\s*\{[^}]*\buseModalState\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/hooks\/useModalState['"]/.test(src),
+    'CreateWatchModal.tsx does not import useModalState'
+  );
+  assert.ok(
+    /import\s*\{[^}]*\bModalError\b[^}]*\}\s*from\s*['"]\.\.\/common\/ModalError['"]/.test(src),
+    'CreateWatchModal.tsx does not import ModalError'
+  );
+  const hookIdx = src.search(/const\s+modalState\s*=\s*useModalState\(\)/);
+  const earlyIdx = src.indexOf('if (!isOpen) return null;');
+  assert.ok(hookIdx !== -1, 'Missing const modalState = useModalState()');
+  assert.ok(earlyIdx !== -1, 'Missing early return if (!isOpen) return null;');
+  assert.ok(hookIdx < earlyIdx, 'modalState = useModalState() must precede early return (Rules of Hooks)');
+  assert.ok(!/\bconst\s+\[\s*isSubmitting\b/.test(src), 'CreateWatchModal.tsx must not declare const [isSubmitting');
+  assert.ok(!/\balert\(/.test(src), 'CreateWatchModal.tsx must have zero alert( calls');
+});
+
+check("73. CreateWatchModal handleSubmit calls modalState.submit( with fallback 'Failed to create watch', await onCreateWatch({ inside submit fn, and synchronous onClose() after the await", () => {
+  const src = fs.readFileSync(createWatchModalPath, 'utf8');
+  const submitStart = src.indexOf('modalState.submit(');
+  assert.ok(submitStart !== -1, 'Missing modalState.submit(');
+  const submitBlock = src.slice(submitStart, src.indexOf("'Failed to create watch'", submitStart) + 30);
+  assert.ok(submitBlock.includes("'Failed to create watch'"), "Missing 'Failed to create watch' fallback");
+  const idxApi = submitBlock.indexOf('await onCreateWatch({');
+  const idxClose = submitBlock.indexOf('onClose();');
+  assert.ok(idxApi !== -1, 'Missing await onCreateWatch({ inside submit fn');
+  assert.ok(idxClose !== -1, 'Missing onClose(); inside submit fn');
+  assert.ok(idxApi < idxClose, 'onClose() must follow await onCreateWatch({');
+  assert.ok(!/await\s+onClose\(/.test(submitBlock), 'onClose() must remain synchronous (not awaited)');
+});
+
+check("74. CreateWatchModal renders <ModalError message={modalState.error} /> before <form and both buttons use modalState.submitting for disabled (with 'Creating...' on submit)", () => {
+  const src = fs.readFileSync(createWatchModalPath, 'utf8');
+  const errIdx = src.indexOf('<ModalError message={modalState.error} />');
+  const formIdx = src.indexOf('<form onSubmit={handleSubmit}');
+  assert.ok(errIdx !== -1, 'Missing <ModalError message={modalState.error} />');
+  assert.ok(formIdx !== -1, 'Missing <form onSubmit={handleSubmit}');
+  assert.ok(errIdx < formIdx, '<ModalError message={modalState.error} /> must appear before <form');
+  const disabledMatches = src.match(/disabled=\{modalState\.submitting\}/g) || [];
+  assert.equal(disabledMatches.length, 2, `Expected 2 disabled={modalState.submitting} buttons, got ${disabledMatches.length}`);
+  assert.ok(
+    src.includes("{modalState.submitting ? 'Creating...' : 'Create Watch'}"),
+    "Submit button missing {modalState.submitting ? 'Creating...' : 'Create Watch'}"
+  );
+});
+
+check('75. WatchesView handleCreateWatch calls apiClient.createWatch(data) + setFeedbackMessage + loadData() in order, and contains NO alert(`Failed to create watch', () => {
+  const src = fs.readFileSync(watchesViewPath, 'utf8');
+  const start = src.indexOf('const handleCreateWatch =');
+  const end = src.indexOf('const filteredWatches =', start);
+  assert.ok(start !== -1 && end !== -1, 'Missing handleCreateWatch or filteredWatches in WatchesView.tsx');
+  const fnBody = src.slice(start, end);
+  const idxApi = fnBody.indexOf('await apiClient.createWatch(data);');
+  const idxMsg = fnBody.indexOf("setFeedbackMessage('New watch created successfully');");
+  const idxLoad = fnBody.indexOf('await loadData();');
+  assert.ok(idxApi !== -1, 'Missing await apiClient.createWatch(data);');
+  assert.ok(idxMsg !== -1, 'Missing setFeedbackMessage in handleCreateWatch');
+  assert.ok(idxLoad !== -1, 'Missing await loadData(); in handleCreateWatch');
+  assert.ok(idxApi < idxMsg && idxMsg < idxLoad, 'handleCreateWatch order violated');
+  assert.ok(!fnBody.includes('alert(`Failed to create watch'), 'WatchesView handleCreateWatch must not contain alert(`Failed to create watch');
+});
+
+check('76. GUARD: WatchesView still renders CreateWatchModal with isOpen={isCreateModalOpen} and onCreateWatch={handleCreateWatch}', () => {
+  const src = fs.readFileSync(watchesViewPath, 'utf8');
+  assert.ok(src.includes('isOpen={isCreateModalOpen}'), 'WatchesView.tsx missing isOpen={isCreateModalOpen}');
+  assert.ok(src.includes('onCreateWatch={handleCreateWatch}'), 'WatchesView.tsx missing onCreateWatch={handleCreateWatch}');
+});
+
+check('77. GUARD: The four non-modal alerts STILL exist in WatchesView (Evaluation failed, Failed to acknowledge, Failed to resolve, Failed to reactivate)', () => {
+  const src = fs.readFileSync(watchesViewPath, 'utf8');
+  assert.ok(src.includes('alert(`Evaluation failed:'), 'WatchesView.tsx missing Evaluation failed alert');
+  assert.ok(src.includes('alert(`Failed to acknowledge:'), 'WatchesView.tsx missing Failed to acknowledge alert');
+  assert.ok(src.includes('alert(`Failed to resolve:'), 'WatchesView.tsx missing Failed to resolve alert');
+  assert.ok(src.includes('alert(`Failed to reactivate:'), 'WatchesView.tsx missing Failed to reactivate alert');
 });
 
 console.log(`\nuseModalState Tests: ${passes} Passed, ${failures} Failed`);

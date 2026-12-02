@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import type { WatchRecord, WatchType } from '../../types/domain';
+import { useModalState } from '../../hooks/useModalState';
+import { ModalError } from '../common/ModalError';
 
 interface CreateWatchModalProps {
   isOpen: boolean;
@@ -19,15 +21,14 @@ export const CreateWatchModal: React.FC<CreateWatchModalProps> = ({
   const [partName, setPartName] = useState('');
   const [hoursThreshold, setHoursThreshold] = useState('24');
   const [dueAt, setDueAt] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const modalState = useModalState();
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitting(true);
 
-    try {
+    await modalState.submit(async () => {
       const config: Record<string, any> = {};
 
       if (watchType === 'part_wait') {
@@ -50,9 +51,7 @@ export const CreateWatchModal: React.FC<CreateWatchModalProps> = ({
       });
 
       onClose();
-    } finally {
-      setIsSubmitting(false);
-    }
+    }, 'Failed to create watch');
   };
 
   return (
@@ -70,6 +69,8 @@ export const CreateWatchModal: React.FC<CreateWatchModalProps> = ({
             <span aria-hidden="true" className="material-symbols-outlined">close</span>
           </button>
         </div>
+
+        <ModalError message={modalState.error} />
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           {/* Watch Type Selector */}
@@ -242,6 +243,7 @@ export const CreateWatchModal: React.FC<CreateWatchModalProps> = ({
           <div className="pt-2 flex items-center justify-end gap-3">
             <button
               type="button"
+              disabled={modalState.submitting}
               onClick={onClose}
               className="min-h-[44px] px-5 py-2 rounded-xl text-sm font-medium text-text-sub-light dark:text-text-sub-dark hover:text-brand-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
             >
@@ -249,10 +251,10 @@ export const CreateWatchModal: React.FC<CreateWatchModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={modalState.submitting}
               className="min-h-[44px] px-6 py-2 rounded-xl text-sm font-bold bg-primary hover:bg-blue-600 text-white shadow-sm active:scale-[0.98] transition-all flex items-center gap-2"
             >
-              {isSubmitting ? 'Creating...' : 'Create Watch'}
+              {modalState.submitting ? 'Creating...' : 'Create Watch'}
             </button>
           </div>
         </form>
