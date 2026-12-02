@@ -77,14 +77,10 @@ export const WatchesView: React.FC<WatchesViewProps> = ({ onBack }) => {
   };
 
   const handleSnooze = async (watchId: number, duration: '1h' | '4h' | 'tomorrow' | string) => {
-    try {
-      await apiClient.snoozeWatch(watchId, duration);
-      setFeedbackMessage(`Watch snoozed for ${duration}`);
-      setTimeout(() => setFeedbackMessage(null), 3000);
-      await loadData();
-    } catch (err: any) {
-      alert(`Failed to snooze: ${err.message}`);
-    }
+    await apiClient.snoozeWatch(watchId, duration);
+    setFeedbackMessage(`Watch snoozed for ${duration}`);
+    setTimeout(() => setFeedbackMessage(null), 3000);
+    await loadData();
   };
 
   const handleAcknowledge = async (watch: WatchRecord) => {

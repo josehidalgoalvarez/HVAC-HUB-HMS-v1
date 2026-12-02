@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import type { WatchRecord } from '../../types/domain';
+import { useModalState } from '../../hooks/useModalState';
+import { ModalError } from '../common/ModalError';
 
 interface SnoozeModalProps {
   watch: WatchRecord | null;
@@ -15,18 +17,15 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
   onConfirmSnooze,
 }) => {
   const [selectedDuration, setSelectedDuration] = useState<'1h' | '4h' | 'tomorrow'>('1h');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const modalState = useModalState();
 
   if (!isOpen || !watch) return null;
 
   const handleSnooze = async (duration: '1h' | '4h' | 'tomorrow') => {
-    setIsSubmitting(true);
-    try {
+    await modalState.submit(async () => {
       await onConfirmSnooze(watch.id, duration);
       onClose();
-    } finally {
-      setIsSubmitting(false);
-    }
+    }, 'Failed to snooze');
   };
 
   return (
@@ -56,6 +55,8 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
           )}
         </div>
 
+        <ModalError message={modalState.error} />
+
         <p className="text-xs text-text-sub-light dark:text-text-sub-dark mt-4 mb-3 font-medium">
           Snooze for:
         </p>
@@ -64,7 +65,7 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
         <div className="grid grid-cols-1 gap-2.5">
           <button
             type="button"
-            disabled={isSubmitting}
+            disabled={modalState.submitting}
             onClick={() => handleSnooze('1h')}
             className="min-h-[48px] px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 hover:bg-gray-100 dark:hover:bg-gray-800 hover:border-primary/50 active:scale-[0.98] transition-all flex items-center justify-between text-left group"
           >
@@ -77,7 +78,7 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
 
           <button
             type="button"
-            disabled={isSubmitting}
+            disabled={modalState.submitting}
             onClick={() => handleSnooze('4h')}
             className="min-h-[48px] px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 hover:bg-gray-100 dark:hover:bg-gray-800 hover:border-primary/50 active:scale-[0.98] transition-all flex items-center justify-between text-left group"
           >
@@ -90,7 +91,7 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
 
           <button
             type="button"
-            disabled={isSubmitting}
+            disabled={modalState.submitting}
             onClick={() => handleSnooze('tomorrow')}
             className="min-h-[48px] px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 hover:bg-gray-100 dark:hover:bg-gray-800 hover:border-primary/50 active:scale-[0.98] transition-all flex items-center justify-between text-left group"
           >
@@ -106,6 +107,7 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
         <div className="mt-6 flex justify-end">
           <button
             type="button"
+            disabled={modalState.submitting}
             onClick={onClose}
             className="min-h-[44px] px-5 py-2 rounded-xl text-sm font-medium text-text-sub-light dark:text-text-sub-dark hover:text-brand-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
           >
