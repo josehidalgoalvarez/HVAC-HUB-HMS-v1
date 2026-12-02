@@ -3,6 +3,8 @@ import { Modal } from '../ui/Modal';
 import Button from '../ui/Button';
 import { LoadingState } from '../common/LoadingState';
 import { EmptyState } from '../common/EmptyState';
+import { ModalError } from '../common/ModalError';
+import { useModalState } from '../../hooks/useModalState';
 import { apiClient } from '../../src/api/client';
 import { isFixtureTicket } from '../../utils/insights';
 import type { Ticket, RunSheetBlock, BatchSuggestionResult, RunSheet } from '../../types/domain';
@@ -21,9 +23,7 @@ export const BatchBuilderModal: React.FC<BatchBuilderModalProps> = ({
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [selectedTicketIds, setSelectedTicketIds] = useState<string[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(true);
-  const [generating, setGenerating] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const modalState = useModalState();
 
   // Suggestion Result state
   const [suggestion, setSuggestion] = useState<BatchSuggestionResult | null>(null);
@@ -41,7 +41,7 @@ export const BatchBuilderModal: React.FC<BatchBuilderModalProps> = ({
   const loadOpenTickets = async () => {
     try {
       setLoadingTickets(true);
-      setError(null);
+      modalState.setError(null);
       const data = await apiClient.getTickets();
       // Filter to actionable open/verified/in-progress tickets and exclude test fixtures
       const actionable = (data || []).filter(
@@ -55,7 +55,7 @@ export const BatchBuilderModal: React.FC<BatchBuilderModalProps> = ({
       // Pre-select all by default
       setSelectedTicketIds(actionable.map((t) => String(t.id)));
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to load tickets');
+      modalState.setError(err instanceof Error ? err.message : 'Failed to load tickets');
     } finally {
       setLoadingTickets(false);
     }
@@ -77,14 +77,11 @@ export const BatchBuilderModal: React.FC<BatchBuilderModalProps> = ({
 
   const handleGenerateSuggestion = async () => {
     if (selectedTicketIds.length === 0) {
-      setError('Please select at least 1 ticket to batch.');
+      modalState.setError('Please select at least 1 ticket to batch.');
       return;
     }
 
-    setGenerating(true);
-    setError(null);
-
-    try {
+    await modalState.submit(async () => {
       const result = await apiClient.suggestRunSheetBatch({
         ticket_ids: selectedTicketIds,
         start_time: startTime,
@@ -92,11 +89,7 @@ export const BatchBuilderModal: React.FC<BatchBuilderModalProps> = ({
       setSuggestion(result);
       setReorderedBlocks(result.blocks || []);
       setStep('review');
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to generate batch plan');
-    } finally {
-      setGenerating(false);
-    }
+    }, 'Failed to generate batch plan');
   };
 
   const moveBlock = (index: number, direction: 'up' | 'down') => {
@@ -119,10 +112,7 @@ export const BatchBuilderModal: React.FC<BatchBuilderModalProps> = ({
   const handleAcceptPlan = async () => {
     if (reorderedBlocks.length === 0) return;
 
-    setCreating(true);
-    setError(null);
-
-    try {
+    await modalState.submit(async () => {
       const newSheet = await apiClient.createRunSheet({
         run_date: runDate,
         status: 'active',
@@ -130,11 +120,7 @@ export const BatchBuilderModal: React.FC<BatchBuilderModalProps> = ({
         blocks: reorderedBlocks,
       });
       onSuccess(newSheet);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to create run sheet');
-    } finally {
-      setCreating(false);
-    }
+    }, 'Failed to create run sheet');
   };
 
   return (
@@ -160,11 +146,7 @@ export const BatchBuilderModal: React.FC<BatchBuilderModalProps> = ({
         </button>
       </div>
 
-      {error && (
-        <div className="mt-3 p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl text-xs text-brand-red font-semibold">
-          {error}
-        </div>
-      )}
+      <ModalError message={modalState.error} />
 
       {/* STEP 1: PICK OPEN TICKETS */}
       {step === 'pick' && (
@@ -277,21 +259,21 @@ export const BatchBuilderModal: React.FC<BatchBuilderModalProps> = ({
           )}
 
           <div className="flex gap-2 pt-3 border-t border-gray-100 dark:border-gray-800">
-            <Button type="button" variant="secondary" onClick={onClose} className="flex-1 py-2.5 text-xs">
+            <Button type="button" variant="secondary" onClick={onClose} disabled={modalState.submitting} className="flex-1 py-2.5 text-xs">
               Cancel
             </Button>
             <Button
               type="button"
               variant="primary"
-              disabled={generating || selectedTicketIds.length === 0}
+              disabled={modalState.submitting || selectedTicketIds.length === 0}
               onClick={handleGenerateSuggestion}
               className={`flex-1 py-2.5 text-xs flex items-center justify-center gap-1.5 transition-all ${
-                generating || selectedTicketIds.length === 0
+                modalState.submitting || selectedTicketIds.length === 0
                   ? 'opacity-40 cursor-not-allowed shadow-none !bg-gray-300 dark:!bg-gray-800 !text-gray-500 pointer-events-none'
                   : 'shadow-md'
               }`}
             >
-              {generating ? (
+              {modalState.submitting ? (
                 'Planning...'
               ) : (
                 <>
@@ -458,17 +440,17 @@ export const BatchBuilderModal: React.FC<BatchBuilderModalProps> = ({
 
           {/* Modal Actions */}
           <div className="flex gap-2 pt-3 border-t border-gray-100 dark:border-gray-800">
-            <Button type="button" variant="secondary" onClick={() => setStep('pick')} className="py-2.5 px-4 text-xs">
+            <Button type="button" variant="secondary" onClick={() => setStep('pick')} disabled={modalState.submitting} className="py-2.5 px-4 text-xs">
               Back
             </Button>
             <Button
               type="button"
               variant="primary"
-              disabled={creating || reorderedBlocks.length === 0}
+              disabled={modalState.submitting || reorderedBlocks.length === 0}
               onClick={handleAcceptPlan}
               className="flex-1 py-2.5 text-xs shadow-md bg-primary hover:bg-blue-600 flex items-center justify-center gap-1.5"
             >
-              {creating ? (
+              {modalState.submitting ? (
                 'Saving Plan...'
               ) : (
                 <>

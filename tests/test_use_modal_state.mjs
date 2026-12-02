@@ -24,6 +24,7 @@ const watchesViewPath = path.resolve('components/watches/WatchesView.tsx');
 const createWatchModalPath = path.resolve('components/watches/CreateWatchModal.tsx');
 const adminLoginModalPath = path.resolve('components/profile/components/AdminLoginModal.tsx');
 const profileViewPath = path.resolve('components/profile/ProfileView.tsx');
+const batchBuilderModalPath = path.resolve('components/runsheets/BatchBuilderModal.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -1169,6 +1170,94 @@ check('83. GUARD: AdminLoginModal preserves both success alert( calls (Logged in
   const src = fs.readFileSync(adminLoginModalPath, 'utf8');
   assert.ok(src.includes('alert(`Logged in as ${loginResult.user.name} (${loginResult.user.role}).`);'), 'Missing Logged in as alert');
   assert.ok(src.includes('alert("Edit mode enabled.");'), 'Missing Edit mode enabled alert');
+});
+
+check('84. BatchBuilderModal imports useModalState and ModalError, declares modalState = useModalState(), and has NO generating / creating / error useState while keeping loadingTickets', () => {
+  const src = fs.readFileSync(batchBuilderModalPath, 'utf8');
+  assert.ok(
+    /import\s*\{[^}]*\buseModalState\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/hooks\/useModalState['"]/.test(src),
+    'BatchBuilderModal.tsx does not import useModalState'
+  );
+  assert.ok(
+    /import\s*\{[^}]*\bModalError\b[^}]*\}\s*from\s*['"]\.\.\/common\/ModalError['"]/.test(src),
+    'BatchBuilderModal.tsx does not import ModalError'
+  );
+  assert.ok(/const\s+modalState\s*=\s*useModalState\(\)/.test(src), 'Missing const modalState = useModalState()');
+  assert.ok(!/\bconst\s+\[\s*generating\b/.test(src), 'BatchBuilderModal.tsx must not declare const [generating');
+  assert.ok(!/\bconst\s+\[\s*creating\b/.test(src), 'BatchBuilderModal.tsx must not declare const [creating');
+  assert.ok(!/\bconst\s+\[\s*error\b/.test(src), 'BatchBuilderModal.tsx must not declare const [error');
+  assert.ok(src.includes('const [loadingTickets, setLoadingTickets] = useState(true);'), 'BatchBuilderModal.tsx must keep loadingTickets state');
+  assert.ok(!/\balert\(/.test(src), 'BatchBuilderModal.tsx must have zero alert( calls');
+});
+
+check("85. BatchBuilderModal handleGenerateSuggestion validates via modalState.setError, calls modalState.submit( with fallback 'Failed to generate batch plan', awaits suggestRunSheetBatch, and sets step 'review' synchronously", () => {
+  const src = fs.readFileSync(batchBuilderModalPath, 'utf8');
+  const errCall = "modalState.setError('Please select at least 1 ticket to batch.');";
+  const idxErr = src.indexOf(errCall);
+  const submitStart = src.indexOf('modalState.submit(');
+  assert.ok(idxErr !== -1, 'Missing verbatim modalState.setError for empty selection');
+  assert.ok(submitStart !== -1, 'Missing modalState.submit(');
+  assert.ok(idxErr < submitStart, 'Validation setError must precede modalState.submit(');
+  const submitBlock = src.slice(submitStart, src.indexOf("'Failed to generate batch plan'", submitStart) + 35);
+  assert.ok(submitBlock.includes("'Failed to generate batch plan'"), "Missing 'Failed to generate batch plan' fallback");
+  const idxApi = submitBlock.indexOf('await apiClient.suggestRunSheetBatch(');
+  const idxStep = submitBlock.indexOf("setStep('review');");
+  assert.ok(idxApi !== -1, 'Missing await apiClient.suggestRunSheetBatch(');
+  assert.ok(idxStep !== -1, "Missing setStep('review');");
+  assert.ok(idxApi < idxStep, "setStep('review') must follow await apiClient.suggestRunSheetBatch(");
+});
+
+check("86. BatchBuilderModal handleAcceptPlan keeps silent 0-blocks guard, calls modalState.submit( with fallback 'Failed to create run sheet', awaits createRunSheet, calls synchronous onSuccess(newSheet), and loadOpenTickets uses modalState.setError", () => {
+  const src = fs.readFileSync(batchBuilderModalPath, 'utf8');
+  assert.ok(src.includes('if (reorderedBlocks.length === 0) return;'), 'Missing silent 0-blocks guard in handleAcceptPlan');
+  assert.ok(src.includes('modalState.setError(null);'), 'Missing modalState.setError(null) in loadOpenTickets');
+  assert.ok(
+    src.includes("modalState.setError(err instanceof Error ? err.message : 'Failed to load tickets');"),
+    'loadOpenTickets catch must route through modalState.setError'
+  );
+  const acceptStart = src.indexOf('const handleAcceptPlan =');
+  const submitStart = src.indexOf('modalState.submit(', acceptStart);
+  assert.ok(submitStart !== -1, 'Missing modalState.submit( in handleAcceptPlan');
+  const submitBlock = src.slice(submitStart, src.indexOf("'Failed to create run sheet'", submitStart) + 35);
+  assert.ok(submitBlock.includes("'Failed to create run sheet'"), "Missing 'Failed to create run sheet' fallback");
+  const idxApi = submitBlock.indexOf('await apiClient.createRunSheet(');
+  const idxSuccess = submitBlock.indexOf('onSuccess(newSheet);');
+  assert.ok(idxApi !== -1, 'Missing await apiClient.createRunSheet(');
+  assert.ok(idxSuccess !== -1, 'Missing onSuccess(newSheet);');
+  assert.ok(idxApi < idxSuccess, 'onSuccess(newSheet) must follow await apiClient.createRunSheet(');
+  assert.ok(!/await\s+onSuccess\(/.test(submitBlock), 'onSuccess(newSheet) must remain synchronous');
+});
+
+check("87. BatchBuilderModal renders <ModalError message={modalState.error} /> after header and uses modalState.submitting on Cancel, Plan Route ('Planning...'), Back, and Save Plan ('Saving Plan...')", () => {
+  const src = fs.readFileSync(batchBuilderModalPath, 'utf8');
+  const headerEnd = src.indexOf('</button>\n      </div>');
+  const errIdx = src.indexOf('<ModalError message={modalState.error} />');
+  const step1Idx = src.indexOf('{/* STEP 1: PICK OPEN TICKETS */}');
+  assert.ok(headerEnd !== -1 && errIdx !== -1 && step1Idx !== -1, 'Missing header, ModalError, or STEP 1 marker');
+  assert.ok(headerEnd < errIdx && errIdx < step1Idx, '<ModalError message={modalState.error} /> must appear after header and before STEP 1');
+  assert.ok(src.includes('disabled={modalState.submitting || selectedTicketIds.length === 0}'), 'Generate button missing modalState.submitting disabled');
+  assert.ok(src.includes('disabled={modalState.submitting || reorderedBlocks.length === 0}'), 'Save Plan button missing modalState.submitting disabled');
+  const exactDisabled = src.match(/disabled=\{modalState\.submitting\}/g) || [];
+  assert.equal(exactDisabled.length, 2, `Expected 2 disabled={modalState.submitting} buttons (Cancel + Back), got ${exactDisabled.length}`);
+  assert.ok(src.includes("modalState.submitting ? (\n                'Planning...'"), "Missing 'Planning...' label ternary");
+  assert.ok(src.includes("modalState.submitting ? (\n                'Saving Plan...'"), "Missing 'Saving Plan...' label ternary");
+});
+
+check('88. GUARD: DayPlanView still conditionally renders BatchBuilderModal on isBatchBuilderOpen with onClose / onSuccess / defaultRunDate and NO hook', () => {
+  const src = fs.readFileSync(dayPlanViewPath, 'utf8');
+  assert.ok(src.includes('const [isBatchBuilderOpen, setIsBatchBuilderOpen] = useState(false);'), 'DayPlanView.tsx missing isBatchBuilderOpen state');
+  assert.ok(src.includes('{isBatchBuilderOpen && (') && src.includes('<BatchBuilderModal'), 'DayPlanView.tsx missing conditional <BatchBuilderModal render');
+  assert.ok(src.includes('defaultRunDate={currentDate}'), 'DayPlanView.tsx missing defaultRunDate={currentDate}');
+  assert.ok(!/\bbatchBuilderModal\b/.test(src), 'DayPlanView.tsx must not declare batchBuilderModal');
+});
+
+check('89. GUARD: BatchBuilderModal still takes onClose/onSuccess/defaultRunDate? props, has NO isOpen prop, and keeps LoadingState + EmptyState', () => {
+  const src = fs.readFileSync(batchBuilderModalPath, 'utf8');
+  assert.ok(/\bonClose:\s*\(\)\s*=>\s*void/.test(src), 'BatchBuilderModal.tsx missing onClose prop');
+  assert.ok(/\bonSuccess:\s*\(newRunSheet:\s*RunSheet\)\s*=>\s*void/.test(src), 'BatchBuilderModal.tsx missing onSuccess prop');
+  assert.ok(/\bdefaultRunDate\?:\s*string/.test(src), 'BatchBuilderModal.tsx missing defaultRunDate? prop');
+  assert.ok(!/\bisOpen\b/.test(src), 'BatchBuilderModal.tsx must not declare isOpen prop');
+  assert.ok(src.includes('<LoadingState') && src.includes('<EmptyState'), 'BatchBuilderModal.tsx missing LoadingState or EmptyState');
 });
 
 console.log(`\nuseModalState Tests: ${passes} Passed, ${failures} Failed`);
