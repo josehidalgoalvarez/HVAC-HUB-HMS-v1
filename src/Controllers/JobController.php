@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Auth;
 use App\Config;
 use App\Db;
 use App\Models\Job;
@@ -19,7 +18,7 @@ use Throwable;
  * Handles field jobs, quick-logging, parts used, field notes, photo capture,
  * job close-out with ticket advancement, and offline outbox batch synchronization.
  */
-class JobController
+class JobController extends BaseController
 {
     private const ALLOWED_MIMES = [
         'image/jpeg' => '.jpg',
@@ -37,9 +36,9 @@ class JobController
         $params = $request->getQueryParams();
         try {
             $jobs = Job::findAll($params);
-            return Auth::jsonSuccess($jobs);
+            return $this->respond($jobs);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', 'Failed to fetch jobs: ' . $e->getMessage(), 500);
+            return $this->fail('server_error', 'Failed to fetch jobs: ' . $e->getMessage(), 500);
         }
     }
 
@@ -50,14 +49,13 @@ class JobController
     public function create(Request $request, Response $response): Response
     {
         $body = (array) ($request->getParsedBody() ?? []);
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
 
         try {
             $job = Job::create($body, $userId);
-            return Auth::jsonSuccess($job, 201);
+            return $this->respond($job, 201);
         } catch (Throwable $e) {
-            return Auth::jsonError('create_failed', 'Failed to create job: ' . $e->getMessage(), 500);
+            return $this->fail('create_failed', 'Failed to create job: ' . $e->getMessage(), 500);
         }
     }
 
@@ -69,17 +67,17 @@ class JobController
     {
         $id = $args['id'] ?? null;
         if (!$id) {
-            return Auth::jsonError('bad_request', 'Missing job ID', 400);
+            return $this->fail('bad_request', 'Missing job ID', 400);
         }
 
         try {
             $job = Job::findById($id);
             if ($job === null) {
-                return Auth::jsonError('not_found', "Job #{$id} not found", 404);
+                return $this->fail('not_found', "Job #{$id} not found", 404);
             }
-            return Auth::jsonSuccess($job);
+            return $this->respond($job);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', 'Error fetching job: ' . $e->getMessage(), 500);
+            return $this->fail('server_error', 'Error fetching job: ' . $e->getMessage(), 500);
         }
     }
 
@@ -91,20 +89,19 @@ class JobController
     {
         $id = $args['id'] ?? null;
         if (!$id) {
-            return Auth::jsonError('bad_request', 'Missing job ID', 400);
+            return $this->fail('bad_request', 'Missing job ID', 400);
         }
 
         $body = (array) ($request->getParsedBody() ?? []);
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
         $reason = isset($body['reason']) ? trim((string) $body['reason']) : null;
         unset($body['reason']);
 
         try {
             $updated = Job::update($id, $body, $userId, $reason);
-            return Auth::jsonSuccess($updated);
+            return $this->respond($updated);
         } catch (Throwable $e) {
-            return Auth::jsonError('update_failed', 'Failed to update job: ' . $e->getMessage(), 400);
+            return $this->fail('update_failed', 'Failed to update job: ' . $e->getMessage(), 400);
         }
     }
 
@@ -116,11 +113,10 @@ class JobController
     {
         $id = $args['id'] ?? null;
         if (!$id) {
-            return Auth::jsonError('bad_request', 'Missing job ID', 400);
+            return $this->fail('bad_request', 'Missing job ID', 400);
         }
 
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
 
         // Check if multipart file uploaded
         $uploadedFiles = $request->getUploadedFiles();
@@ -133,7 +129,7 @@ class JobController
         if ($uploadedFile instanceof UploadedFileInterface && $uploadedFile->getError() === UPLOAD_ERR_OK) {
             $maxBytes = (int) Config::get('upload.max_bytes', 5 * 1024 * 1024);
             if ($uploadedFile->getSize() > $maxBytes) {
-                return Auth::jsonError('file_too_large', 'Image exceeds the 5MB size limit', 413);
+                return $this->fail('file_too_large', 'Image exceeds the 5MB size limit', 413);
             }
 
             $stream = $uploadedFile->getStream();
@@ -154,7 +150,7 @@ class JobController
                     if ($needsCleanup && file_exists($tempUri)) {
                         unlink($tempUri);
                     }
-                    return Auth::jsonError('invalid_mime', "Unsupported image format ({$mime})", 400);
+                    return $this->fail('invalid_mime', "Unsupported image format ({$mime})", 400);
                 }
 
                 $uploadDir = (string) Config::get('upload.dir', dirname(__DIR__, 2) . '/public/uploads');
@@ -175,12 +171,12 @@ class JobController
                 $publicUrl = '/uploads/' . $filename;
 
                 $photo = Job::addPhoto($id, $publicUrl, $fileSize, $caption, $userId);
-                return Auth::jsonSuccess($photo, 201);
+                return $this->respond($photo, 201);
             } catch (Throwable $e) {
                 if ($needsCleanup && file_exists($tempUri)) {
                     unlink($tempUri);
                 }
-                return Auth::jsonError('photo_upload_failed', 'Failed to process photo: ' . $e->getMessage(), 500);
+                return $this->fail('photo_upload_failed', 'Failed to process photo: ' . $e->getMessage(), 500);
             }
         }
 
@@ -194,13 +190,13 @@ class JobController
                     $caption,
                     $userId
                 );
-                return Auth::jsonSuccess($photo, 201);
+                return $this->respond($photo, 201);
             } catch (Throwable $e) {
-                return Auth::jsonError('photo_add_failed', $e->getMessage(), 400);
+                return $this->fail('photo_add_failed', $e->getMessage(), 400);
             }
         }
 
-        return Auth::jsonError('missing_file', 'No photo file or file_path provided', 400);
+        return $this->fail('missing_file', 'No photo file or file_path provided', 400);
     }
 
     /**
@@ -211,27 +207,26 @@ class JobController
     {
         $id = $args['id'] ?? null;
         if (!$id) {
-            return Auth::jsonError('bad_request', 'Missing job ID', 400);
+            return $this->fail('bad_request', 'Missing job ID', 400);
         }
 
         $body = (array) ($request->getParsedBody() ?? []);
         $partName = trim((string) ($body['part_name'] ?? ''));
         if ($partName === '') {
-            return Auth::jsonError('bad_request', 'part_name is required', 400);
+            return $this->fail('bad_request', 'part_name is required', 400);
         }
 
         $quantity = isset($body['quantity']) ? (float) $body['quantity'] : 1.0;
         $unit = trim((string) ($body['unit'] ?? 'pcs'));
         $notes = isset($body['notes']) ? (string) $body['notes'] : null;
 
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
 
         try {
             $part = Job::addPartUsed($id, $partName, $quantity, $unit, $notes, $userId);
-            return Auth::jsonSuccess($part, 201);
+            return $this->respond($part, 201);
         } catch (Throwable $e) {
-            return Auth::jsonError('part_add_failed', 'Failed to add part: ' . $e->getMessage(), 400);
+            return $this->fail('part_add_failed', 'Failed to add part: ' . $e->getMessage(), 400);
         }
     }
 
@@ -243,23 +238,22 @@ class JobController
     {
         $id = $args['id'] ?? null;
         if (!$id) {
-            return Auth::jsonError('bad_request', 'Missing job ID', 400);
+            return $this->fail('bad_request', 'Missing job ID', 400);
         }
 
         $body = (array) ($request->getParsedBody() ?? []);
         $noteText = trim((string) ($body['note_text'] ?? ($body['text'] ?? ($body['note'] ?? ''))));
         if ($noteText === '') {
-            return Auth::jsonError('bad_request', 'note_text cannot be empty', 400);
+            return $this->fail('bad_request', 'note_text cannot be empty', 400);
         }
 
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
 
         try {
             $note = Job::addNote($id, $noteText, $userId);
-            return Auth::jsonSuccess($note, 201);
+            return $this->respond($note, 201);
         } catch (Throwable $e) {
-            return Auth::jsonError('note_add_failed', 'Failed to add note: ' . $e->getMessage(), 400);
+            return $this->fail('note_add_failed', 'Failed to add note: ' . $e->getMessage(), 400);
         }
     }
 
@@ -272,17 +266,16 @@ class JobController
         $id = $args['id'] ?? null;
         $noteId = $args['noteId'] ?? null;
         if (!$id || !$noteId) {
-            return Auth::jsonError('bad_request', 'Missing job ID or note ID', 400);
+            return $this->fail('bad_request', 'Missing job ID or note ID', 400);
         }
 
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
 
         try {
             $ok = Job::removeNote($id, $noteId, $userId);
-            return Auth::jsonSuccess(['success' => $ok]);
+            return $this->respond(['success' => $ok]);
         } catch (Throwable $e) {
-            return Auth::jsonError('note_remove_failed', $e->getMessage(), 400);
+            return $this->fail('note_remove_failed', $e->getMessage(), 400);
         }
     }
 
@@ -295,17 +288,16 @@ class JobController
         $id = $args['id'] ?? null;
         $partId = $args['partId'] ?? null;
         if (!$id || !$partId) {
-            return Auth::jsonError('bad_request', 'Missing job ID or part ID', 400);
+            return $this->fail('bad_request', 'Missing job ID or part ID', 400);
         }
 
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
 
         try {
             $ok = Job::removePartUsed($id, $partId, $userId);
-            return Auth::jsonSuccess(['success' => $ok]);
+            return $this->respond(['success' => $ok]);
         } catch (Throwable $e) {
-            return Auth::jsonError('part_remove_failed', $e->getMessage(), 400);
+            return $this->fail('part_remove_failed', $e->getMessage(), 400);
         }
     }
 
@@ -317,18 +309,17 @@ class JobController
     {
         $id = $args['id'] ?? null;
         if (!$id) {
-            return Auth::jsonError('bad_request', 'Missing job ID', 400);
+            return $this->fail('bad_request', 'Missing job ID', 400);
         }
 
         $body = (array) ($request->getParsedBody() ?? []);
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
 
         try {
             $closedJob = Job::close($id, $body, $userId);
-            return Auth::jsonSuccess($closedJob);
+            return $this->respond($closedJob);
         } catch (Throwable $e) {
-            return Auth::jsonError('job_close_failed', 'Failed to close job: ' . $e->getMessage(), 400);
+            return $this->fail('job_close_failed', 'Failed to close job: ' . $e->getMessage(), 400);
         }
     }
 
@@ -342,8 +333,7 @@ class JobController
         $body = (array) ($request->getParsedBody() ?? []);
         $mutations = !empty($body['mutations']) && is_array($body['mutations']) ? $body['mutations'] : [];
 
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
 
         $results = [];
         $syncedCount = 0;
@@ -432,7 +422,7 @@ class JobController
             }
         }
 
-        return Auth::jsonSuccess([
+        return $this->respond([
             'synced_count' => $syncedCount,
             'total_submitted' => count($mutations),
             'results' => $results,

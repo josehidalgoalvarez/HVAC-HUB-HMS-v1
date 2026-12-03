@@ -8,6 +8,7 @@ use App\Config;
 use App\Controllers\BuyListController;
 use App\Controllers\EquipmentController;
 use App\Controllers\IntakeController;
+use App\Controllers\JobController;
 use App\Controllers\NoticeController;
 use App\Controllers\RunSheetController;
 use App\Controllers\TicketController;
@@ -92,6 +93,13 @@ $app->post('/api/tickets/{id}/children', [TicketController::class, 'createChild'
 $app->post('/api/tickets/{id}/related', [TicketController::class, 'linkRelated']);
 $app->delete('/api/tickets/{id}/related/{relatedId}', [TicketController::class, 'unlinkRelated']);
 $app->get('/api/tickets/{id}/corrections', [TicketController::class, 'corrections']);
+$app->get('/api/jobs', [JobController::class, 'index']);
+$app->post('/api/jobs', [JobController::class, 'create']);
+$app->get('/api/jobs/{id}', [JobController::class, 'show']);
+$app->patch('/api/jobs/{id}', [JobController::class, 'update']);
+$app->post('/api/jobs/{id}/parts-used', [JobController::class, 'addPartsUsed']);
+$app->post('/api/jobs/{id}/notes', [JobController::class, 'addNotes']);
+$app->post('/api/jobs/sync', [JobController::class, 'batchSync']);
 
 function dispatchRequest($app, string $method, string $path, ?array $body = null): array
 {
@@ -584,6 +592,93 @@ assertTest(
     && array_key_exists('error', $resTicketRelated['body'])
     && $resTicketRelated['body']['error'] === null,
     "33. POST /api/tickets/{id}/related returns 201 on happy path",
+    $passes,
+    $failures
+);
+
+// 34. GET /api/jobs returns 200 with envelope {data: [...], error: null}
+$resJobList = dispatchRequest($app, 'GET', '/api/jobs');
+assertTest(
+    $resJobList['status'] === 200
+    && is_array($resJobList['body'])
+    && array_key_exists('data', $resJobList['body'])
+    && is_array($resJobList['body']['data'])
+    && array_key_exists('error', $resJobList['body'])
+    && $resJobList['body']['error'] === null,
+    "34. GET /api/jobs returns 200 with envelope {data: [...], error: null}",
+    $passes,
+    $failures
+);
+
+// 35. POST /api/jobs with a valid body returns 201 and the created job in data
+$resJobCreate = dispatchRequest($app, 'POST', '/api/jobs', [
+    'title' => 'Inspect boiler 229-104',
+]);
+$createdJobId = (int) ($resJobCreate['body']['data']['id'] ?? 0);
+assertTest(
+    $resJobCreate['status'] === 201
+    && $createdJobId > 0
+    && ($resJobCreate['body']['data']['title'] ?? null) === 'Inspect boiler 229-104'
+    && array_key_exists('error', $resJobCreate['body'])
+    && $resJobCreate['body']['error'] === null,
+    "35. POST /api/jobs with a valid body returns 201 and created job in data",
+    $passes,
+    $failures
+);
+
+// 36. GET /api/jobs/999999 returns 404 with error.code = 'not_found'
+$resJobMissing = dispatchRequest($app, 'GET', '/api/jobs/999999');
+assertTest(
+    $resJobMissing['status'] === 404
+    && array_key_exists('data', $resJobMissing['body'])
+    && $resJobMissing['body']['data'] === null
+    && ($resJobMissing['body']['error']['code'] ?? null) === 'not_found',
+    "36. GET /api/jobs/999999 returns 404 with error.code = 'not_found'",
+    $passes,
+    $failures
+);
+
+// 37. POST /api/jobs/{id}/parts-used on the case-35 job with part_name set returns 201 and created part row in data
+$resJobPart = dispatchRequest($app, 'POST', "/api/jobs/{$createdJobId}/parts-used", [
+    'part_name' => '1/2 inch brass union',
+    'quantity' => 2,
+]);
+assertTest(
+    $resJobPart['status'] === 201
+    && isset($resJobPart['body']['data']['id'])
+    && ($resJobPart['body']['data']['part_name'] ?? null) === '1/2 inch brass union'
+    && array_key_exists('error', $resJobPart['body'])
+    && $resJobPart['body']['error'] === null,
+    "37. POST /api/jobs/{id}/parts-used returns 201 and created part row in data",
+    $passes,
+    $failures
+);
+
+// 38. POST /api/jobs/{id}/notes on the case-35 job with an EMPTY note_text returns 400 with error.code = 'bad_request'
+$resJobEmptyNote = dispatchRequest($app, 'POST', "/api/jobs/{$createdJobId}/notes", [
+    'note_text' => '   ',
+]);
+assertTest(
+    $resJobEmptyNote['status'] === 400
+    && array_key_exists('data', $resJobEmptyNote['body'])
+    && $resJobEmptyNote['body']['data'] === null
+    && ($resJobEmptyNote['body']['error']['code'] ?? null) === 'bad_request',
+    "38. POST /api/jobs/{id}/notes with EMPTY note_text returns 400 with error.code = 'bad_request'",
+    $passes,
+    $failures
+);
+
+// 39. POST /api/jobs/sync with an empty mutations array returns 200 and data.synced_count is 0
+$resJobSync = dispatchRequest($app, 'POST', '/api/jobs/sync', [
+    'mutations' => [],
+]);
+assertTest(
+    $resJobSync['status'] === 200
+    && ($resJobSync['body']['data']['synced_count'] ?? -1) === 0
+    && ($resJobSync['body']['data']['total_submitted'] ?? -1) === 0
+    && array_key_exists('error', $resJobSync['body'])
+    && $resJobSync['body']['error'] === null,
+    "39. POST /api/jobs/sync with empty mutations array returns 200 and data.synced_count is 0",
     $passes,
     $failures
 );
