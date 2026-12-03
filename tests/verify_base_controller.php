@@ -11,6 +11,7 @@ use App\Controllers\IntakeController;
 use App\Controllers\JobController;
 use App\Controllers\NoticeController;
 use App\Controllers\PartController;
+use App\Controllers\PhotoController;
 use App\Controllers\RunSheetController;
 use App\Controllers\TicketController;
 use App\Controllers\WatchController;
@@ -18,6 +19,7 @@ use App\Controllers\WeatherController;
 use App\Db;
 use Slim\Factory\AppFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\UploadedFile;
 
 $passes = [];
 $failures = [];
@@ -109,14 +111,18 @@ $app->post('/api/parts/{id}/use', [PartController::class, 'usePart']);
 $app->post('/api/stockpiles', [PartController::class, 'createStockpile']);
 $app->post('/api/shopping-lists/from-tickets', [PartController::class, 'shoppingList']);
 $app->get('/api/weather/rain-check', [WeatherController::class, 'rainCheck']);
+$app->post('/api/photos', [PhotoController::class, 'upload']);
 
-function dispatchRequest($app, string $method, string $path, ?array $body = null): array
+function dispatchRequest($app, string $method, string $path, ?array $body = null, array $uploadedFiles = []): array
 {
     $factory = new ServerRequestFactory();
     $req = $factory->createServerRequest($method, $path);
     if ($body !== null) {
         $req = $req->withHeader('Content-Type', 'application/json');
         $req->getBody()->write(json_encode($body));
+    }
+    if (!empty($uploadedFiles)) {
+        $req = $req->withUploadedFiles($uploadedFiles);
     }
 
     $res = $app->handle($req);
@@ -797,6 +803,44 @@ assertTest(
     $passes,
     $failures
 );
+
+// 47. POST /api/photos with NO uploaded file returns 400 with error.code = 'invalid_upload'
+$resPhotoEmpty = dispatchRequest($app, 'POST', '/api/photos');
+assertTest(
+    $resPhotoEmpty['status'] === 400
+    && array_key_exists('data', $resPhotoEmpty['body'])
+    && $resPhotoEmpty['body']['data'] === null
+    && ($resPhotoEmpty['body']['error']['code'] ?? null) === 'invalid_upload',
+    "47. POST /api/photos with NO uploaded file returns 400 with error.code = 'invalid_upload'",
+    $passes,
+    $failures
+);
+
+// 48. POST /api/photos with a valid small image returns 201 and data carries url
+$tmpPhoto = tempnam(sys_get_temp_dir(), 'hvachome_test_photo_') . '.jpg';
+if (function_exists('imagecreatetruecolor')) {
+    $img = imagecreatetruecolor(2, 2);
+    imagejpeg($img, $tmpPhoto, 85);
+    imagedestroy($img);
+} else {
+    file_put_contents($tmpPhoto, base64_decode('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA='));
+}
+$uploadedPhoto = new UploadedFile($tmpPhoto, 'test.jpg', 'image/jpeg', filesize($tmpPhoto), UPLOAD_ERR_OK);
+$resPhotoValid = dispatchRequest($app, 'POST', '/api/photos', null, ['photo' => $uploadedPhoto]);
+$uploadedUrl = (string) ($resPhotoValid['body']['data']['url'] ?? '');
+assertTest(
+    $resPhotoValid['status'] === 201
+    && str_starts_with($uploadedUrl, '/uploads/')
+    && array_key_exists('error', $resPhotoValid['body'])
+    && $resPhotoValid['body']['error'] === null,
+    "48. POST /api/photos with a valid small image returns 201 and data carries url",
+    $passes,
+    $failures
+);
+@unlink($tmpPhoto);
+if ($uploadedUrl !== '') {
+    @unlink(dirname(__DIR__) . '/public' . $uploadedUrl);
+}
 
 echo "\n========================================\n";
 echo "BaseController Verification Summary:\n";

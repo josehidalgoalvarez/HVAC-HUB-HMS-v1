@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Auth;
 use App\Config;
 use App\Db;
 use finfo;
@@ -17,7 +16,7 @@ use Throwable;
 /**
  * Controller for handling photo uploads with server-side validation and GD resizing backstop.
  */
-class PhotoController
+class PhotoController extends BaseController
 {
     private const MAX_DIMENSION = 1600;
     private const ALLOWED_MIMES = [
@@ -27,19 +26,19 @@ class PhotoController
         'image/webp' => '.webp',
     ];
 
-    public static function upload(Request $request, Response $response): Response
+    public function upload(Request $request, Response $response): Response
     {
         $uploadedFiles = $request->getUploadedFiles();
         /** @var UploadedFileInterface|null $uploadedFile */
         $uploadedFile = $uploadedFiles['photo'] ?? $uploadedFiles['file'] ?? null;
 
         if (!$uploadedFile instanceof UploadedFileInterface || $uploadedFile->getError() !== UPLOAD_ERR_OK) {
-            return Auth::jsonError('invalid_upload', 'No valid image file uploaded', 400);
+            return $this->fail('invalid_upload', 'No valid image file uploaded', 400);
         }
 
         $maxBytes = (int) Config::get('upload.max_bytes', 5 * 1024 * 1024);
         if ($uploadedFile->getSize() > $maxBytes) {
-            return Auth::jsonError('file_too_large', 'Image exceeds the 5MB size limit', 413);
+            return $this->fail('file_too_large', 'Image exceeds the 5MB size limit', 413);
         }
 
         // Get temporary file path or buffer for MIME detection
@@ -58,7 +57,7 @@ class PhotoController
             $mime = $finfo->file($tempUri);
 
             if (!array_key_exists($mime, self::ALLOWED_MIMES)) {
-                return Auth::jsonError('invalid_mime', "Unsupported image format ({$mime}). Allowed: JPEG, PNG, WebP", 400);
+                return $this->fail('invalid_mime', "Unsupported image format ({$mime}). Allowed: JPEG, PNG, WebP", 400);
             }
 
             // Ensure destination upload directory exists
@@ -99,7 +98,7 @@ class PhotoController
                 // Non-fatal if DB is optional or offline during local dev
             }
 
-            return Auth::jsonSuccess([
+            return $this->respond([
                 'id' => $photoId,
                 'url' => $publicUrl,
                 'filePath' => $publicUrl,
