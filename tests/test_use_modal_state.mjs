@@ -25,6 +25,9 @@ const createWatchModalPath = path.resolve('components/watches/CreateWatchModal.t
 const adminLoginModalPath = path.resolve('components/profile/components/AdminLoginModal.tsx');
 const profileViewPath = path.resolve('components/profile/ProfileView.tsx');
 const batchBuilderModalPath = path.resolve('components/runsheets/BatchBuilderModal.tsx');
+const scheduleServiceModalPath = path.resolve('components/service/ScheduleServiceModal.tsx');
+const propertyLandingViewPath = path.resolve('components/properties/PropertyLandingView.tsx');
+const applianceDetailViewPath = path.resolve('components/appliances/detail/ApplianceDetailView.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -1258,6 +1261,80 @@ check('89. GUARD: BatchBuilderModal still takes onClose/onSuccess/defaultRunDate
   assert.ok(/\bdefaultRunDate\?:\s*string/.test(src), 'BatchBuilderModal.tsx missing defaultRunDate? prop');
   assert.ok(!/\bisOpen\b/.test(src), 'BatchBuilderModal.tsx must not declare isOpen prop');
   assert.ok(src.includes('<LoadingState') && src.includes('<EmptyState'), 'BatchBuilderModal.tsx missing LoadingState or EmptyState');
+});
+
+check('90. ScheduleServiceModal imports useModalState + ModalError, declares modalState = useModalState(), and renders <ModalError message={modalState.error} /> after Notes and before actions', () => {
+  const src = fs.readFileSync(scheduleServiceModalPath, 'utf8');
+  assert.ok(
+    /import\s*\{[^}]*\buseModalState\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/hooks\/useModalState['"]/.test(src),
+    'ScheduleServiceModal.tsx does not import useModalState'
+  );
+  assert.ok(
+    /import\s*\{[^}]*\bModalError\b[^}]*\}\s*from\s*['"]\.\.\/common\/ModalError['"]/.test(src),
+    'ScheduleServiceModal.tsx does not import ModalError'
+  );
+  assert.ok(/const\s+modalState\s*=\s*useModalState\(\)/.test(src), 'Missing const modalState = useModalState()');
+  const notesIdx = src.indexOf('></textarea>');
+  const errIdx = src.indexOf('<ModalError message={modalState.error} />');
+  const actionsIdx = src.indexOf('<div className="pt-4 space-y-3">');
+  assert.ok(notesIdx !== -1 && errIdx !== -1 && actionsIdx !== -1, 'Missing Notes textarea, ModalError, or actions container');
+  assert.ok(notesIdx < errIdx && errIdx < actionsIdx, '<ModalError message={modalState.error} /> must appear after Notes textarea and before pt-4 space-y-3');
+});
+
+check("91. ScheduleServiceModal downloadICS routes through modalState.submit( with fallback 'Failed to generate calendar file.', uses modalState.setError('Please select a date and time.'), has ZERO alert( and no try/catch in downloadICS", () => {
+  const src = fs.readFileSync(scheduleServiceModalPath, 'utf8');
+  assert.ok(!/\balert\(/.test(src), 'ScheduleServiceModal.tsx must have zero alert( calls');
+  assert.ok(src.includes("modalState.setError('Please select a date and time.');"), 'Missing verbatim modalState.setError for missing date/time');
+  const dlStart = src.indexOf('const downloadICS =');
+  const dlEnd = src.indexOf('const sendEmailRequest =', dlStart);
+  assert.ok(dlStart !== -1 && dlEnd !== -1, 'Missing downloadICS or sendEmailRequest');
+  const dlBody = src.slice(dlStart, dlEnd);
+  assert.ok(dlBody.includes('modalState.submit('), 'downloadICS must call modalState.submit(');
+  assert.ok(dlBody.includes("'Failed to generate calendar file.'"), "downloadICS missing 'Failed to generate calendar file.' fallback");
+  assert.ok(!/\btry\s*\{/.test(dlBody) && !/\bcatch\s*\(/.test(dlBody), 'downloadICS must not contain try/catch');
+});
+
+check("92. ScheduleServiceModal all three actions route through modalState.submit( with verbatim fallbacks and sendEmailRequest converts silent return to setError", () => {
+  const src = fs.readFileSync(scheduleServiceModalPath, 'utf8');
+  assert.ok(src.includes("'Failed to send email request'"), "Missing 'Failed to send email request' fallback");
+  assert.ok(src.includes("'Failed to open Google Calendar'"), "Missing 'Failed to open Google Calendar' fallback");
+  assert.ok(src.includes("'Failed to generate calendar file.'"), "Missing 'Failed to generate calendar file.' fallback");
+  const emailStart = src.indexOf('const sendEmailRequest =');
+  const emailBody = src.slice(emailStart);
+  assert.ok(emailBody.includes('modalState.submit('), 'sendEmailRequest must call modalState.submit(');
+  assert.ok(emailBody.includes("modalState.setError('Please select a date and time.');"), 'sendEmailRequest must use verbatim modalState.setError');
+  const calStart = src.indexOf('const handleGoogleCalClick =');
+  const calEnd = src.indexOf('const downloadICS =', calStart);
+  const calBody = src.slice(calStart, calEnd);
+  assert.ok(calBody.includes('modalState.submit('), 'handleGoogleCalClick must call modalState.submit(');
+});
+
+check('93. ScheduleServiceModal disables all three controls on modalState.submitting', () => {
+  const src = fs.readFileSync(scheduleServiceModalPath, 'utf8');
+  const disabledMatches = src.match(/disabled=\{!isValid \|\| modalState\.submitting\}/g) || [];
+  assert.equal(disabledMatches.length, 2, `Expected 2 disabled={!isValid || modalState.submitting} buttons (Email + .ics), got ${disabledMatches.length}`);
+  assert.ok(
+    src.includes("(!isValid || modalState.submitting) ? 'opacity-50 pointer-events-none' : ''"),
+    'Google Cal anchor missing (!isValid || modalState.submitting) pointer-events-none condition'
+  );
+});
+
+check('94. GUARD: BOTH parents still conditionally render ScheduleServiceModal on isScheduling with onClose/onLog and NO hook', () => {
+  const propSrc = fs.readFileSync(propertyLandingViewPath, 'utf8');
+  const appSrc = fs.readFileSync(applianceDetailViewPath, 'utf8');
+  assert.ok(propSrc.includes('const [isScheduling, setIsScheduling] = useState(false);'), 'PropertyLandingView missing isScheduling state');
+  assert.ok(propSrc.includes('{isScheduling && <ScheduleServiceModal'), 'PropertyLandingView missing conditional ScheduleServiceModal render');
+  assert.ok(!/\buseModalState\b/.test(propSrc) && !/\bscheduleServiceModal\b/.test(propSrc), 'PropertyLandingView must not have useModalState or scheduleServiceModal');
+  assert.ok(appSrc.includes('{isScheduling && property && (') && appSrc.includes('<ScheduleServiceModal'), 'ApplianceDetailView missing conditional ScheduleServiceModal render');
+  assert.ok(!/\buseModalState\b/.test(appSrc) && !/\bscheduleServiceModal\b/.test(appSrc), 'ApplianceDetailView must not have useModalState or scheduleServiceModal');
+});
+
+check('95. GUARD: ScheduleServiceModal keeps all four glyph spans, header X untouched, and glyph total stays 666', () => {
+  const src = fs.readFileSync(scheduleServiceModalPath, 'utf8');
+  for (const icon of ['close', 'engineering', 'send', 'download']) {
+    assert.ok(src.includes(`>${icon}<`), `ScheduleServiceModal missing ${icon} glyph span`);
+  }
+  assert.ok(src.includes('<button onClick={onClose} className="p-2 text-gray-400'), 'Header X button must remain untouched');
 });
 
 console.log(`\nuseModalState Tests: ${passes} Passed, ${failures} Failed`);

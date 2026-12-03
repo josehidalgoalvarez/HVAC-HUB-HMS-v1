@@ -3,6 +3,8 @@ import React, { useState } from 'react';
 import { Property, ChangeLogEntry } from '../../types';
 import { generateICSContent } from './icsGenerator';
 import { Modal } from '../ui/Modal';
+import { ModalError } from '../common/ModalError';
+import { useModalState } from '../../hooks/useModalState';
 
 interface ScheduleServiceModalProps {
   property: Property;
@@ -29,6 +31,7 @@ const ScheduleServiceModal: React.FC<ScheduleServiceModalProps> = ({ property, o
   const [date, setDate] = useState(getTomorrow());
   const [time, setTime] = useState('09:00');
   const [notes, setNotes] = useState('');
+  const modalState = useModalState();
 
   const technician = {
     name: "Jose Hidalgo",
@@ -70,15 +73,17 @@ const ScheduleServiceModal: React.FC<ScheduleServiceModalProps> = ({ property, o
   };
 
   const handleGoogleCalClick = () => {
-    logRequest('Google Calendar');
-    if (isValid) setTimeout(onClose, 1000);
+    modalState.submit(async () => {
+      logRequest('Google Calendar');
+      if (isValid) setTimeout(onClose, 1000);
+    }, 'Failed to open Google Calendar');
   };
 
   const downloadICS = () => {
-    try {
+    modalState.submit(async () => {
       const times = getStartEndTimes();
       if (!times) {
-        alert("Please select a date and time.");
+        modalState.setError('Please select a date and time.');
         return;
       }
 
@@ -105,22 +110,24 @@ const ScheduleServiceModal: React.FC<ScheduleServiceModalProps> = ({ property, o
       window.URL.revokeObjectURL(url);
 
       logRequest('ICS Invite');
-    } catch (e) {
-      console.error("Failed to generate ICS:", e);
-      alert("Failed to generate calendar file.");
-    }
+    }, 'Failed to generate calendar file.');
   };
 
   const sendEmailRequest = () => {
-    const times = getStartEndTimes();
-    if (!times) return;
+    modalState.submit(async () => {
+      const times = getStartEndTimes();
+      if (!times) {
+        modalState.setError('Please select a date and time.');
+        return;
+      }
 
-    const subject = encodeURIComponent(`Service Request: ${title} - ${property.address}`);
-    const body = encodeURIComponent(`Hi ${technician.name},\n\nI would like to request service for the following property:\n\nProperty: ${property.name}\nAddress: ${property.address}\n\nRequested Date: ${date}\nRequested Time: ${time}\n\nIssue/Notes: ${notes}\n\nPlease confirm if this time works for you.\n\nSent via HVACHome`);
+      const subject = encodeURIComponent(`Service Request: ${title} - ${property.address}`);
+      const body = encodeURIComponent(`Hi ${technician.name},\n\nI would like to request service for the following property:\n\nProperty: ${property.name}\nAddress: ${property.address}\n\nRequested Date: ${date}\nRequested Time: ${time}\n\nIssue/Notes: ${notes}\n\nPlease confirm if this time works for you.\n\nSent via HVACHome`);
 
-    logRequest('Email');
+      logRequest('Email');
 
-    window.location.href = `mailto:${technician.email}?subject=${subject}&body=${body}`;
+      window.location.href = `mailto:${technician.email}?subject=${subject}&body=${body}`;
+    }, 'Failed to send email request');
   };
 
   const isValid = !!date && !!time;
@@ -185,10 +192,12 @@ const ScheduleServiceModal: React.FC<ScheduleServiceModalProps> = ({ property, o
           ></textarea>
         </div>
 
+        <ModalError message={modalState.error} />
+
         <div className="pt-4 space-y-3">
           <button
             onClick={sendEmailRequest}
-            disabled={!isValid}
+            disabled={!isValid || modalState.submitting}
             className="flex items-center justify-center gap-2 w-full bg-[#1a9387] hover:bg-[#157a70] text-white font-bold py-3.5 rounded-xl shadow-lg transition-all disabled:opacity-50 active:scale-[0.98]"
           >
             <span aria-hidden="true" className="material-symbols-outlined">send</span>
@@ -201,7 +210,7 @@ const ScheduleServiceModal: React.FC<ScheduleServiceModalProps> = ({ property, o
               target="_blank"
               rel="noreferrer"
               onClick={handleGoogleCalClick}
-              className={`flex items-center justify-center gap-2 w-full bg-white dark:bg-card-dark border border-gray-200 dark:border-gray-700 text-brand-black dark:text-white font-bold py-3.5 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800 transition-all active:scale-[0.98] ${!isValid ? 'opacity-50 pointer-events-none' : ''}`}
+              className={`flex items-center justify-center gap-2 w-full bg-white dark:bg-card-dark border border-gray-200 dark:border-gray-700 text-brand-black dark:text-white font-bold py-3.5 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800 transition-all active:scale-[0.98] ${(!isValid || modalState.submitting) ? 'opacity-50 pointer-events-none' : ''}`}
             >
               <img src="https://upload.wikimedia.org/wikipedia/commons/a/a5/Google_Calendar_icon_%282020%29.svg" className="w-5 h-5" alt="Google" />
               Google Cal
@@ -209,7 +218,7 @@ const ScheduleServiceModal: React.FC<ScheduleServiceModalProps> = ({ property, o
 
             <button
               onClick={downloadICS}
-              disabled={!isValid}
+              disabled={!isValid || modalState.submitting}
               className="flex items-center justify-center gap-2 w-full bg-white dark:bg-card-dark border border-gray-200 dark:border-gray-700 text-brand-black dark:text-white font-bold py-3.5 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800 transition-all disabled:opacity-50 active:scale-[0.98]"
             >
               <span aria-hidden="true" className="material-symbols-outlined">download</span>
