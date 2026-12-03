@@ -14,6 +14,7 @@ use App\Controllers\PartController;
 use App\Controllers\RunSheetController;
 use App\Controllers\TicketController;
 use App\Controllers\WatchController;
+use App\Controllers\WeatherController;
 use App\Db;
 use Slim\Factory\AppFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
@@ -107,6 +108,7 @@ $app->get('/api/parts/{id}', [PartController::class, 'show']);
 $app->post('/api/parts/{id}/use', [PartController::class, 'usePart']);
 $app->post('/api/stockpiles', [PartController::class, 'createStockpile']);
 $app->post('/api/shopping-lists/from-tickets', [PartController::class, 'shoppingList']);
+$app->get('/api/weather/rain-check', [WeatherController::class, 'rainCheck']);
 
 function dispatchRequest($app, string $method, string $path, ?array $body = null): array
 {
@@ -775,6 +777,23 @@ assertTest(
     && $resShoppingEmpty['body']['data'] === null
     && ($resShoppingEmpty['body']['error']['code'] ?? null) === 'validation_error',
     "45. POST /api/shopping-lists/from-tickets with empty body returns 400 with error.code = 'validation_error'",
+    $passes,
+    $failures
+);
+
+// 46. GET /api/weather/rain-check?date=2026-12-03 returns 200 and data carries date = '2026-12-03' and a rain_expected key
+$resWeather = dispatchRequest($app, 'GET', '/api/weather/rain-check?date=2026-12-03');
+assertTest(
+    $resWeather['status'] === 200
+    && is_array($resWeather['body'])
+    && is_array($resWeather['body']['data'] ?? null)
+    && ($resWeather['body']['data']['date'] ?? null) === '2026-12-03'
+    && array_key_exists('rain_expected', $resWeather['body']['data'])
+    && is_bool($resWeather['body']['data']['rain_expected'])
+    && count($resWeather['body']['data']) === 2
+    && array_key_exists('error', $resWeather['body'])
+    && $resWeather['body']['error'] === null,
+    "46. GET /api/weather/rain-check?date=2026-12-03 returns 200 and data carries date = '2026-12-03' and rain_expected",
     $passes,
     $failures
 );

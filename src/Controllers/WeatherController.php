@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Auth;
 use App\Services\WeatherService;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -13,7 +12,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  * WeatherController
  * Exposes rain check endpoint answering whether rain is expected for a specific date.
  */
-class WeatherController
+class WeatherController extends BaseController
 {
     /**
      * GET /api/weather/rain-check?date=YYYY-MM-DD
@@ -25,7 +24,7 @@ class WeatherController
 
         $isRain = WeatherService::isRainExpected($date);
 
-        return Auth::jsonSuccess([
+        return $this->respond([
             'date' => substr($date, 0, 10),
             'rain_expected' => $isRain,
         ]);
