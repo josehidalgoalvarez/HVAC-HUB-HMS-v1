@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Auth;
 use App\Models\Equipment;
 use App\Models\Stockpile;
 use InvalidArgumentException;
@@ -16,7 +15,7 @@ use Throwable;
  * EquipmentController
  * Handles CRUD endpoints for physical tools and equipment.
  */
-class EquipmentController
+class EquipmentController extends BaseController
 {
     /**
      * GET /api/stockpiles/{id}/equipment
@@ -26,20 +25,20 @@ class EquipmentController
     {
         $stockpileId = (int) ($args['id'] ?? 0);
         if ($stockpileId <= 0) {
-            return Auth::jsonError('not_found', 'Stockpile not found', 404);
+            return $this->fail('not_found', 'Stockpile not found', 404);
         }
 
         // Verify stockpile exists
         $stockpile = Stockpile::findById($stockpileId);
         if (!$stockpile) {
-            return Auth::jsonError('not_found', "Stockpile #{$stockpileId} not found", 404);
+            return $this->fail('not_found', "Stockpile #{$stockpileId} not found", 404);
         }
 
         try {
             $items = Equipment::findByStockpile($stockpileId);
-            return Auth::jsonSuccess($items);
+            return $this->respond($items);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', $e->getMessage(), 500);
+            return $this->fail('server_error', $e->getMessage(), 500);
         }
     }
 
@@ -51,13 +50,13 @@ class EquipmentController
     {
         $stockpileId = (int) ($args['id'] ?? 0);
         if ($stockpileId <= 0) {
-            return Auth::jsonError('not_found', 'Stockpile not found', 404);
+            return $this->fail('not_found', 'Stockpile not found', 404);
         }
 
         // Verify stockpile exists (unknown stockpile_id -> 400 loud fail)
         $stockpile = Stockpile::findById($stockpileId);
         if (!$stockpile) {
-            return Auth::jsonError('validation_error', "Stockpile #{$stockpileId} does not exist", 400);
+            return $this->fail('validation_error', "Stockpile #{$stockpileId} does not exist", 400);
         }
 
         $body = (array) ($request->getParsedBody() ?? []);
@@ -66,11 +65,11 @@ class EquipmentController
 
         try {
             $item = Equipment::create($body);
-            return Auth::jsonSuccess($item, 201);
+            return $this->respond($item, 201);
         } catch (InvalidArgumentException $e) {
-            return Auth::jsonError('validation_error', $e->getMessage(), 400);
+            return $this->fail('validation_error', $e->getMessage(), 400);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', $e->getMessage(), 500);
+            return $this->fail('server_error', $e->getMessage(), 500);
         }
     }
 
@@ -82,7 +81,7 @@ class EquipmentController
     {
         $id = (int) ($args['id'] ?? 0);
         if ($id <= 0) {
-            return Auth::jsonError('not_found', 'Equipment not found', 404);
+            return $this->fail('not_found', 'Equipment not found', 404);
         }
 
         $body = (array) ($request->getParsedBody() ?? []);
@@ -90,14 +89,14 @@ class EquipmentController
         try {
             $updated = Equipment::update($id, $body);
             if (!$updated) {
-                return Auth::jsonError('not_found', 'Equipment not found', 404);
+                return $this->fail('not_found', 'Equipment not found', 404);
             }
 
-            return Auth::jsonSuccess($updated);
+            return $this->respond($updated);
         } catch (InvalidArgumentException $e) {
-            return Auth::jsonError('validation_error', $e->getMessage(), 400);
+            return $this->fail('validation_error', $e->getMessage(), 400);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', $e->getMessage(), 500);
+            return $this->fail('server_error', $e->getMessage(), 500);
         }
     }
 
@@ -109,18 +108,18 @@ class EquipmentController
     {
         $id = (int) ($args['id'] ?? 0);
         if ($id <= 0) {
-            return Auth::jsonError('not_found', 'Equipment not found', 404);
+            return $this->fail('not_found', 'Equipment not found', 404);
         }
 
         try {
             $deleted = Equipment::delete($id);
             if (!$deleted) {
-                return Auth::jsonError('not_found', 'Equipment not found', 404);
+                return $this->fail('not_found', 'Equipment not found', 404);
             }
 
-            return Auth::jsonSuccess(['deleted' => true, 'id' => $id]);
+            return $this->respond(['deleted' => true, 'id' => $id]);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', $e->getMessage(), 500);
+            return $this->fail('server_error', $e->getMessage(), 500);
         }
     }
 }

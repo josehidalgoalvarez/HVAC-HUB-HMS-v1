@@ -6,6 +6,7 @@ require __DIR__ . '/../vendor/autoload.php';
 
 use App\Config;
 use App\Controllers\BuyListController;
+use App\Controllers\EquipmentController;
 use App\Controllers\IntakeController;
 use App\Controllers\WatchController;
 use App\Db;
@@ -51,6 +52,8 @@ try {
 } catch (\Throwable) {
     // Column already exists
 }
+$pdo->exec("INSERT INTO stockpile (name, location) VALUES ('Main Shop', 'Shop')");
+$seededStockpileId = (int) $pdo->lastInsertId();
 
 $app = AppFactory::create();
 $app->addBodyParsingMiddleware();
@@ -62,6 +65,10 @@ $app->get('/api/watches', [WatchController::class, 'index']);
 $app->get('/api/watches/{id}', [WatchController::class, 'show']);
 $app->post('/api/watches', [WatchController::class, 'create']);
 $app->patch('/api/watches/{id}', [WatchController::class, 'update']);
+$app->get('/api/stockpiles/{id}/equipment', [EquipmentController::class, 'listByStockpile']);
+$app->post('/api/stockpiles/{id}/equipment', [EquipmentController::class, 'createForStockpile']);
+$app->patch('/api/equipment/{id}', [EquipmentController::class, 'update']);
+$app->delete('/api/equipment/{id}', [EquipmentController::class, 'delete']);
 
 function dispatchRequest($app, string $method, string $path, ?array $body = null): array
 {
@@ -240,6 +247,79 @@ assertTest(
     && $resWatchMissing['body']['data'] === null
     && ($resWatchMissing['body']['error']['code'] ?? null) === 'not_found',
     "11. GET /api/watches/999999 returns 404 with error.code = 'not_found'",
+    $passes,
+    $failures
+);
+
+// 12. GET /api/stockpiles/{seededId}/equipment returns 200 with envelope {data: [...], error: null}
+$resEquipList = dispatchRequest($app, 'GET', "/api/stockpiles/{$seededStockpileId}/equipment");
+assertTest(
+    $resEquipList['status'] === 200
+    && is_array($resEquipList['body'])
+    && array_key_exists('data', $resEquipList['body'])
+    && is_array($resEquipList['body']['data'])
+    && array_key_exists('error', $resEquipList['body'])
+    && $resEquipList['body']['error'] === null,
+    "12. GET /api/stockpiles/{seededId}/equipment returns 200 with envelope {data: [...], error: null}",
+    $passes,
+    $failures
+);
+
+// 13. POST /api/stockpiles/{seededId}/equipment with a valid body returns 201 and the created item in data
+$resEquipCreate = dispatchRequest($app, 'POST', "/api/stockpiles/{$seededStockpileId}/equipment", [
+    'name' => 'Recovery Machine',
+    'status' => 'available',
+    'category' => 'HVAC',
+]);
+$createdEquipId = (int) ($resEquipCreate['body']['data']['id'] ?? 0);
+assertTest(
+    $resEquipCreate['status'] === 201
+    && $createdEquipId > 0
+    && ($resEquipCreate['body']['data']['name'] ?? null) === 'Recovery Machine'
+    && (int) ($resEquipCreate['body']['data']['stockpile_id'] ?? 0) === $seededStockpileId
+    && array_key_exists('error', $resEquipCreate['body'])
+    && $resEquipCreate['body']['error'] === null,
+    "13. POST /api/stockpiles/{seededId}/equipment with a valid body returns 201 and created item in data",
+    $passes,
+    $failures
+);
+
+// 14. POST /api/stockpiles/999999/equipment returns 400 with error.code = 'validation_error' (deliberate 400 loud fail)
+$resEquipUnknownSp = dispatchRequest($app, 'POST', '/api/stockpiles/999999/equipment', [
+    'name' => 'Orphan Tool',
+]);
+assertTest(
+    $resEquipUnknownSp['status'] === 400
+    && array_key_exists('data', $resEquipUnknownSp['body'])
+    && $resEquipUnknownSp['body']['data'] === null
+    && ($resEquipUnknownSp['body']['error']['code'] ?? null) === 'validation_error',
+    "14. POST /api/stockpiles/999999/equipment returns 400 with error.code = 'validation_error'",
+    $passes,
+    $failures
+);
+
+// 15. PATCH /api/equipment/999999 with a valid body returns 404 with error.code = 'not_found'
+$resEquipUpdateMissing = dispatchRequest($app, 'PATCH', '/api/equipment/999999', [
+    'status' => 'needs_service',
+]);
+assertTest(
+    $resEquipUpdateMissing['status'] === 404
+    && array_key_exists('data', $resEquipUpdateMissing['body'])
+    && $resEquipUpdateMissing['body']['data'] === null
+    && ($resEquipUpdateMissing['body']['error']['code'] ?? null) === 'not_found',
+    "15. PATCH /api/equipment/999999 with a valid body returns 404 with error.code = 'not_found'",
+    $passes,
+    $failures
+);
+
+// 16. DELETE /api/equipment/999999 returns 404 with error.code = 'not_found'
+$resEquipDeleteMissing = dispatchRequest($app, 'DELETE', '/api/equipment/999999');
+assertTest(
+    $resEquipDeleteMissing['status'] === 404
+    && array_key_exists('data', $resEquipDeleteMissing['body'])
+    && $resEquipDeleteMissing['body']['data'] === null
+    && ($resEquipDeleteMissing['body']['error']['code'] ?? null) === 'not_found',
+    "16. DELETE /api/equipment/999999 returns 404 with error.code = 'not_found'",
     $passes,
     $failures
 );
