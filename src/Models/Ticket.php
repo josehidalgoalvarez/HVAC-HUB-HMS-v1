@@ -592,15 +592,11 @@ class Ticket
             'scheduled_at',
         ];
 
-        $fieldsToUpdate = [];
-        $params = [];
-
         foreach ($updatableFields as $field) {
             if (!array_key_exists($field, $data)) {
                 continue;
             }
 
-            $oldVal = $existing[$field] ?? null;
             $newVal = $data[$field];
 
             // Normalize nulls and empty strings for string fields
@@ -642,25 +638,18 @@ class Ticket
                 $newVal = null;
             }
 
-            // Compare as strings
-            $oldStr = $oldVal !== null ? (string) $oldVal : null;
-            $newStr = $newVal !== null ? (string) $newVal : null;
+            $data[$field] = $newVal;
+        }
 
-            if ($oldStr !== $newStr) {
-                // Record the correction entry (NO silent edits, ever)
-                Correction::record(
-                    'ticket',
-                    (int) $id,
-                    $field,
-                    $oldStr,
-                    $newStr,
-                    $userId,
-                    $reason ?? "Updated {$field}"
-                );
+        $reasonFor = static fn(string $field): string => "Updated {$field}";
 
-                $fieldsToUpdate[] = "`{$field}` = ?";
-                $params[] = $newVal;
-            }
+        [$changed, $normalized] = AuditHelper::diffAndRecord('ticket', (int) $id, $existing, $data, $updatableFields, $userId, $reason, null, $reasonFor, true);
+
+        $fieldsToUpdate = [];
+        $params = [];
+        foreach ($changed as $field => $val) {
+            $fieldsToUpdate[] = "`{$field}` = ?";
+            $params[] = $val;
         }
 
         if (!empty($fieldsToUpdate)) {
