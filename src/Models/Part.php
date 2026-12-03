@@ -279,28 +279,20 @@ class Part
             'price_history', 'stockpile_id', 'preferred_supplier_id', 'is_reorder'
         ];
 
+        $normalize = static function (string $field, mixed $value): mixed {
+            if (($field === 'compatible_models' || $field === 'price_history') && is_array($value)) {
+                return json_encode($value, JSON_UNESCAPED_SLASHES);
+            }
+            return $value;
+        };
+
+        [$changed, $normalized] = AuditHelper::diffAndRecord('part', $id, $current, $data, $allowedFields, $userId, $reason, $normalize);
+
         $updates = [];
         $params = [];
-
-        foreach ($allowedFields as $field) {
-            if (array_key_exists($field, $data)) {
-                $val = $data[$field];
-                if (($field === 'compatible_models' || $field === 'price_history') && is_array($val)) {
-                    $val = json_encode($val, JSON_UNESCAPED_SLASHES);
-                }
-
-                $updates[] = "{$field} = ?";
-                $params[] = $val;
-
-                $oldVal = $current[$field] ?? null;
-                if (is_array($oldVal)) {
-                    $oldVal = json_encode($oldVal, JSON_UNESCAPED_SLASHES);
-                }
-
-                if ((string) $oldVal !== (string) $val) {
-                    Correction::record('part', $id, $field, (string) $oldVal, (string) $val, $userId, $reason);
-                }
-            }
+        foreach ($normalized as $field => $val) {
+            $updates[] = "{$field} = ?";
+            $params[] = $val;
         }
 
         if (isset($data['quantity_on_hand']) || isset($data['reorder_point'])) {

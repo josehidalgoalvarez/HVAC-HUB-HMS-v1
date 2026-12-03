@@ -146,31 +146,20 @@ class Watch
             'quiet_hours_delayed'
         ];
 
+        $normalize = static function (string $field, mixed $value): mixed {
+            if (($field === 'config' || $field === 'latest_trigger_data') && is_array($value)) {
+                return json_encode($value, JSON_UNESCAPED_SLASHES);
+            }
+            return $value;
+        };
+
+        [$changed, $normalized] = AuditHelper::diffAndRecord('watch', $id, $current, $data, $allowedFields, $userId, $reason, $normalize);
+
         $updates = [];
         $params = [];
-
-        foreach ($allowedFields as $field) {
-            if (array_key_exists($field, $data)) {
-                $val = $data[$field];
-                if ($field === 'config' && is_array($val)) {
-                    $val = json_encode($val, JSON_UNESCAPED_SLASHES);
-                }
-                if ($field === 'latest_trigger_data' && is_array($val)) {
-                    $val = json_encode($val, JSON_UNESCAPED_SLASHES);
-                }
-
-                $updates[] = "{$field} = ?";
-                $params[] = $val;
-
-                $oldVal = $current[$field] ?? null;
-                if (is_array($oldVal)) {
-                    $oldVal = json_encode($oldVal, JSON_UNESCAPED_SLASHES);
-                }
-
-                if ((string) $oldVal !== (string) $val) {
-                    Correction::record('watch', $id, $field, (string) $oldVal, (string) $val, $userId, $reason);
-                }
-            }
+        foreach ($normalized as $field => $val) {
+            $updates[] = "{$field} = ?";
+            $params[] = $val;
         }
 
         if (!empty($updates)) {
