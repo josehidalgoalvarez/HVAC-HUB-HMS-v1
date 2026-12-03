@@ -10,6 +10,7 @@ use App\Controllers\EquipmentController;
 use App\Controllers\IntakeController;
 use App\Controllers\NoticeController;
 use App\Controllers\RunSheetController;
+use App\Controllers\TicketController;
 use App\Controllers\WatchController;
 use App\Db;
 use Slim\Factory\AppFactory;
@@ -83,6 +84,14 @@ $app->post('/api/run-sheets/{id}/blocks', [RunSheetController::class, 'addBlock'
 $app->patch('/api/run-sheets/{id}/blocks/{blockId}', [RunSheetController::class, 'updateBlock']);
 $app->delete('/api/run-sheets/{id}/blocks/{blockId}', [RunSheetController::class, 'deleteBlock']);
 $app->delete('/api/run-sheets/{id}', [RunSheetController::class, 'deleteShell']);
+$app->get('/api/tickets', [TicketController::class, 'index']);
+$app->post('/api/tickets', [TicketController::class, 'create']);
+$app->get('/api/tickets/{id}', [TicketController::class, 'show']);
+$app->patch('/api/tickets/{id}', [TicketController::class, 'update']);
+$app->post('/api/tickets/{id}/children', [TicketController::class, 'createChild']);
+$app->post('/api/tickets/{id}/related', [TicketController::class, 'linkRelated']);
+$app->delete('/api/tickets/{id}/related/{relatedId}', [TicketController::class, 'unlinkRelated']);
+$app->get('/api/tickets/{id}/corrections', [TicketController::class, 'corrections']);
 
 function dispatchRequest($app, string $method, string $path, ?array $body = null): array
 {
@@ -491,6 +500,90 @@ assertTest(
     && $resSheetNonEmpty['body']['data'] === null
     && ($resSheetNonEmpty['body']['error']['code'] ?? null) === 'cannot_delete_non_empty',
     "27. DELETE /api/run-sheets/{id} on non-empty sheet returns 400 with error.code = 'cannot_delete_non_empty'",
+    $passes,
+    $failures
+);
+
+// 28. GET /api/tickets returns 200 with envelope {data: [...], error: null}
+$resTicketList = dispatchRequest($app, 'GET', '/api/tickets');
+assertTest(
+    $resTicketList['status'] === 200
+    && is_array($resTicketList['body'])
+    && array_key_exists('data', $resTicketList['body'])
+    && is_array($resTicketList['body']['data'])
+    && array_key_exists('error', $resTicketList['body'])
+    && $resTicketList['body']['error'] === null,
+    "28. GET /api/tickets returns 200 with envelope {data: [...], error: null}",
+    $passes,
+    $failures
+);
+
+// 29. POST /api/tickets with a valid body (title set) returns 201 and the created ticket in data
+$resTicketCreate = dispatchRequest($app, 'POST', '/api/tickets', [
+    'title' => 'Boiler pressure low at 229-104',
+]);
+$createdTicketId = (int) ($resTicketCreate['body']['data']['id'] ?? 0);
+assertTest(
+    $resTicketCreate['status'] === 201
+    && $createdTicketId > 0
+    && ($resTicketCreate['body']['data']['title'] ?? null) === 'Boiler pressure low at 229-104'
+    && array_key_exists('error', $resTicketCreate['body'])
+    && $resTicketCreate['body']['error'] === null,
+    "29. POST /api/tickets with a valid body (title set) returns 201 and created ticket in data",
+    $passes,
+    $failures
+);
+
+// 30. POST /api/tickets with an empty body returns 400 with error.code = 'validation_error'
+$resTicketEmpty = dispatchRequest($app, 'POST', '/api/tickets', []);
+assertTest(
+    $resTicketEmpty['status'] === 400
+    && array_key_exists('data', $resTicketEmpty['body'])
+    && $resTicketEmpty['body']['data'] === null
+    && ($resTicketEmpty['body']['error']['code'] ?? null) === 'validation_error',
+    "30. POST /api/tickets with an empty body returns 400 with error.code = 'validation_error'",
+    $passes,
+    $failures
+);
+
+// 31. GET /api/tickets/999999 returns 404 with error.code = 'not_found'
+$resTicketMissing = dispatchRequest($app, 'GET', '/api/tickets/999999');
+assertTest(
+    $resTicketMissing['status'] === 404
+    && array_key_exists('data', $resTicketMissing['body'])
+    && $resTicketMissing['body']['data'] === null
+    && ($resTicketMissing['body']['error']['code'] ?? null) === 'not_found',
+    "31. GET /api/tickets/999999 returns 404 with error.code = 'not_found'",
+    $passes,
+    $failures
+);
+
+// 32. POST /api/tickets/{id}/children on the case-29 ticket returns 201 and created child in data
+$resTicketChild = dispatchRequest($app, 'POST', "/api/tickets/{$createdTicketId}/children", [
+    'title' => 'Replace relief valve',
+]);
+$createdChildId = (int) ($resTicketChild['body']['data']['id'] ?? 0);
+assertTest(
+    $resTicketChild['status'] === 201
+    && $createdChildId > 0
+    && (int) ($resTicketChild['body']['data']['parent_ticket_id'] ?? 0) === $createdTicketId
+    && array_key_exists('error', $resTicketChild['body'])
+    && $resTicketChild['body']['error'] === null,
+    "32. POST /api/tickets/{id}/children returns 201 and created child in data",
+    $passes,
+    $failures
+);
+
+// 33. POST /api/tickets/{id}/related on case-29 ticket with related_ticket_id = case-32 child returns 201
+$resTicketRelated = dispatchRequest($app, 'POST', "/api/tickets/{$createdTicketId}/related", [
+    'related_ticket_id' => $createdChildId,
+]);
+assertTest(
+    $resTicketRelated['status'] === 201
+    && array_key_exists('data', $resTicketRelated['body'])
+    && array_key_exists('error', $resTicketRelated['body'])
+    && $resTicketRelated['body']['error'] === null,
+    "33. POST /api/tickets/{id}/related returns 201 on happy path",
     $passes,
     $failures
 );
