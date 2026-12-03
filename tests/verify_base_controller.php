@@ -9,6 +9,7 @@ use App\Controllers\BuyListController;
 use App\Controllers\EquipmentController;
 use App\Controllers\IntakeController;
 use App\Controllers\NoticeController;
+use App\Controllers\RunSheetController;
 use App\Controllers\WatchController;
 use App\Db;
 use Slim\Factory\AppFactory;
@@ -75,6 +76,13 @@ $app->post('/api/notices', [NoticeController::class, 'create']);
 $app->get('/api/notices/{id}', [NoticeController::class, 'show']);
 $app->patch('/api/notices/{id}', [NoticeController::class, 'update']);
 $app->get('/api/notices/{id}/gate-status', [NoticeController::class, 'gateStatus']);
+$app->get('/api/run-sheets', [RunSheetController::class, 'index']);
+$app->post('/api/run-sheets', [RunSheetController::class, 'create']);
+$app->get('/api/run-sheets/{id}', [RunSheetController::class, 'show']);
+$app->post('/api/run-sheets/{id}/blocks', [RunSheetController::class, 'addBlock']);
+$app->patch('/api/run-sheets/{id}/blocks/{blockId}', [RunSheetController::class, 'updateBlock']);
+$app->delete('/api/run-sheets/{id}/blocks/{blockId}', [RunSheetController::class, 'deleteBlock']);
+$app->delete('/api/run-sheets/{id}', [RunSheetController::class, 'deleteShell']);
 
 function dispatchRequest($app, string $method, string $path, ?array $body = null): array
 {
@@ -397,6 +405,92 @@ assertTest(
     && array_key_exists('error', $resNoticeGate['body'])
     && $resNoticeGate['body']['error'] === null,
     "21. GET /api/notices/{id}/gate-status returns 200 and data carries gate_status",
+    $passes,
+    $failures
+);
+
+// 22. GET /api/run-sheets returns 200 with envelope {data: [...], error: null}
+$resSheetList = dispatchRequest($app, 'GET', '/api/run-sheets');
+assertTest(
+    $resSheetList['status'] === 200
+    && is_array($resSheetList['body'])
+    && array_key_exists('data', $resSheetList['body'])
+    && is_array($resSheetList['body']['data'])
+    && array_key_exists('error', $resSheetList['body'])
+    && $resSheetList['body']['error'] === null,
+    "22. GET /api/run-sheets returns 200 with envelope {data: [...], error: null}",
+    $passes,
+    $failures
+);
+
+// 23. POST /api/run-sheets with a valid body returns 201 and the created sheet in data
+$resSheetCreate = dispatchRequest($app, 'POST', '/api/run-sheets', [
+    'run_date' => '2026-12-10',
+    'tech_id' => 3,
+    'title' => 'Test Day Plan',
+]);
+$createdSheetId = (int) ($resSheetCreate['body']['data']['id'] ?? 0);
+assertTest(
+    $resSheetCreate['status'] === 201
+    && $createdSheetId > 0
+    && ($resSheetCreate['body']['data']['run_date'] ?? null) === '2026-12-10'
+    && array_key_exists('error', $resSheetCreate['body'])
+    && $resSheetCreate['body']['error'] === null,
+    "23. POST /api/run-sheets with a valid body returns 201 and created sheet in data",
+    $passes,
+    $failures
+);
+
+// 24. POST /api/run-sheets/{id}/blocks on case-23 sheet, with a valid body and NO ticket_id, returns 201 and created block in data
+$resBlockCreate = dispatchRequest($app, 'POST', "/api/run-sheets/{$createdSheetId}/blocks", [
+    'title' => 'Inspect unit 101',
+    'estimated_minutes' => 45,
+]);
+$createdBlockId = (int) ($resBlockCreate['body']['data']['id'] ?? 0);
+assertTest(
+    $resBlockCreate['status'] === 201
+    && $createdBlockId > 0
+    && (int) ($resBlockCreate['body']['data']['run_sheet_id'] ?? 0) === $createdSheetId
+    && ($resBlockCreate['body']['data']['title'] ?? null) === 'Inspect unit 101'
+    && array_key_exists('error', $resBlockCreate['body'])
+    && $resBlockCreate['body']['error'] === null,
+    "24. POST /api/run-sheets/{id}/blocks with valid body and NO ticket_id returns 201 and created block in data",
+    $passes,
+    $failures
+);
+
+// 25. GET /api/run-sheets/999999 returns 404 with error.code = 'not_found'
+$resSheetMissing = dispatchRequest($app, 'GET', '/api/run-sheets/999999');
+assertTest(
+    $resSheetMissing['status'] === 404
+    && array_key_exists('data', $resSheetMissing['body'])
+    && $resSheetMissing['body']['data'] === null
+    && ($resSheetMissing['body']['error']['code'] ?? null) === 'not_found',
+    "25. GET /api/run-sheets/999999 returns 404 with error.code = 'not_found'",
+    $passes,
+    $failures
+);
+
+// 26. DELETE /api/run-sheets/{id}/blocks/999999 returns 404 with error.code = 'not_found'
+$resBlockMissing = dispatchRequest($app, 'DELETE', "/api/run-sheets/{$createdSheetId}/blocks/999999");
+assertTest(
+    $resBlockMissing['status'] === 404
+    && array_key_exists('data', $resBlockMissing['body'])
+    && $resBlockMissing['body']['data'] === null
+    && ($resBlockMissing['body']['error']['code'] ?? null) === 'not_found',
+    "26. DELETE /api/run-sheets/{id}/blocks/999999 returns 404 with error.code = 'not_found'",
+    $passes,
+    $failures
+);
+
+// 27. DELETE /api/run-sheets/{id} on the non-empty case-23 sheet returns 400 with error.code = 'cannot_delete_non_empty'
+$resSheetNonEmpty = dispatchRequest($app, 'DELETE', "/api/run-sheets/{$createdSheetId}");
+assertTest(
+    $resSheetNonEmpty['status'] === 400
+    && array_key_exists('data', $resSheetNonEmpty['body'])
+    && $resSheetNonEmpty['body']['data'] === null
+    && ($resSheetNonEmpty['body']['error']['code'] ?? null) === 'cannot_delete_non_empty',
+    "27. DELETE /api/run-sheets/{id} on non-empty sheet returns 400 with error.code = 'cannot_delete_non_empty'",
     $passes,
     $failures
 );

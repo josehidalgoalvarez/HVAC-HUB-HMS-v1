@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Auth;
 use App\Models\RunSheet;
 use App\Models\RunSheetBlock;
 use App\Services\BatchSuggester;
@@ -17,7 +16,7 @@ use Throwable;
  * Handles day-plans, travel time blocks, batch scheduling by site proximity,
  * notice legal gate integration, and e-bike carry capacity checks.
  */
-class RunSheetController
+class RunSheetController extends BaseController
 {
     /**
      * GET /api/run-sheets
@@ -28,9 +27,9 @@ class RunSheetController
         $params = $request->getQueryParams();
         try {
             $sheets = RunSheet::findAll($params);
-            return Auth::jsonSuccess($sheets);
+            return $this->respond($sheets);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', 'Failed to fetch run sheets: ' . $e->getMessage(), 500);
+            return $this->fail('server_error', 'Failed to fetch run sheets: ' . $e->getMessage(), 500);
         }
     }
 
@@ -41,14 +40,13 @@ class RunSheetController
     public function create(Request $request, Response $response): Response
     {
         $body = (array) ($request->getParsedBody() ?? []);
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
 
         try {
             $sheet = RunSheet::create($body, $userId);
-            return Auth::jsonSuccess($sheet, 201);
+            return $this->respond($sheet, 201);
         } catch (Throwable $e) {
-            return Auth::jsonError('create_failed', 'Failed to create run sheet: ' . $e->getMessage(), 500);
+            return $this->fail('create_failed', 'Failed to create run sheet: ' . $e->getMessage(), 500);
         }
     }
 
@@ -60,17 +58,17 @@ class RunSheetController
     {
         $id = $args['id'] ?? null;
         if (!$id) {
-            return Auth::jsonError('bad_request', 'Missing run sheet ID', 400);
+            return $this->fail('bad_request', 'Missing run sheet ID', 400);
         }
 
         try {
             $sheet = RunSheet::findById($id);
             if ($sheet === null) {
-                return Auth::jsonError('not_found', "Run sheet #{$id} not found", 404);
+                return $this->fail('not_found', "Run sheet #{$id} not found", 404);
             }
-            return Auth::jsonSuccess($sheet);
+            return $this->respond($sheet);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', 'Error fetching run sheet: ' . $e->getMessage(), 500);
+            return $this->fail('server_error', 'Error fetching run sheet: ' . $e->getMessage(), 500);
         }
     }
 
@@ -82,18 +80,17 @@ class RunSheetController
     {
         $runSheetId = $args['id'] ?? null;
         if (!$runSheetId) {
-            return Auth::jsonError('bad_request', 'Missing run sheet ID', 400);
+            return $this->fail('bad_request', 'Missing run sheet ID', 400);
         }
 
         $body = (array) ($request->getParsedBody() ?? []);
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
 
         try {
             $block = RunSheetBlock::create($runSheetId, $body, $userId);
-            return Auth::jsonSuccess($block, 201);
+            return $this->respond($block, 201);
         } catch (Throwable $e) {
-            return Auth::jsonError('block_create_failed', 'Failed to add block: ' . $e->getMessage(), 400);
+            return $this->fail('block_create_failed', 'Failed to add block: ' . $e->getMessage(), 400);
         }
     }
 
@@ -105,20 +102,19 @@ class RunSheetController
     {
         $blockId = $args['blockId'] ?? null;
         if (!$blockId) {
-            return Auth::jsonError('bad_request', 'Missing block ID', 400);
+            return $this->fail('bad_request', 'Missing block ID', 400);
         }
 
         $body = (array) ($request->getParsedBody() ?? []);
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
         $reason = isset($body['reason']) ? trim((string) $body['reason']) : null;
         unset($body['reason']);
 
         try {
             $updated = RunSheetBlock::update($blockId, $body, $userId, $reason);
-            return Auth::jsonSuccess($updated);
+            return $this->respond($updated);
         } catch (Throwable $e) {
-            return Auth::jsonError('block_update_failed', 'Failed to update block: ' . $e->getMessage(), 400);
+            return $this->fail('block_update_failed', 'Failed to update block: ' . $e->getMessage(), 400);
         }
     }
 
@@ -130,20 +126,19 @@ class RunSheetController
     {
         $blockId = $args['blockId'] ?? null;
         if (!$blockId) {
-            return Auth::jsonError('bad_request', 'Missing block ID', 400);
+            return $this->fail('bad_request', 'Missing block ID', 400);
         }
 
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
 
         try {
             $deleted = RunSheetBlock::delete($blockId, $userId);
             if (!$deleted) {
-                return Auth::jsonError('not_found', "Block #{$blockId} not found", 404);
+                return $this->fail('not_found', "Block #{$blockId} not found", 404);
             }
-            return Auth::jsonSuccess(['deleted' => true, 'id' => (int) $blockId]);
+            return $this->respond(['deleted' => true, 'id' => (int) $blockId]);
         } catch (Throwable) {
-            return Auth::jsonError('server_error', 'Failed to delete block', 500);
+            return $this->fail('server_error', 'Failed to delete block', 500);
         }
     }
 
@@ -159,9 +154,9 @@ class RunSheetController
 
         try {
             $suggestion = BatchSuggester::suggest($ticketIds, $startTime);
-            return Auth::jsonSuccess($suggestion);
+            return $this->respond($suggestion);
         } catch (Throwable $e) {
-            return Auth::jsonError('batch_suggest_failed', 'Failed to generate batch suggestion: ' . $e->getMessage(), 500);
+            return $this->fail('batch_suggest_failed', 'Failed to generate batch suggestion: ' . $e->getMessage(), 500);
         }
     }
 
@@ -173,22 +168,21 @@ class RunSheetController
     {
         $id = $args['id'] ?? null;
         if (!$id) {
-            return Auth::jsonError('bad_request', 'Missing run sheet ID', 400);
+            return $this->fail('bad_request', 'Missing run sheet ID', 400);
         }
 
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
 
         try {
             $deleted = RunSheet::deleteEmptyShell($id, $userId);
             if (!$deleted) {
-                return Auth::jsonError('not_found', "Run sheet #{$id} not found", 404);
+                return $this->fail('not_found', "Run sheet #{$id} not found", 404);
             }
-            return Auth::jsonSuccess(['deleted' => true, 'id' => (int) $id]);
+            return $this->respond(['deleted' => true, 'id' => (int) $id]);
         } catch (\RuntimeException $e) {
-            return Auth::jsonError('cannot_delete_non_empty', $e->getMessage(), 400);
+            return $this->fail('cannot_delete_non_empty', $e->getMessage(), 400);
         } catch (\Throwable $e) {
-            return Auth::jsonError('server_error', 'Failed to delete run sheet: ' . $e->getMessage(), 500);
+            return $this->fail('server_error', 'Failed to delete run sheet: ' . $e->getMessage(), 500);
         }
     }
 }
