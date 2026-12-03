@@ -262,34 +262,15 @@ class Job
             'notes',
         ];
 
+        $reasonFor = static fn(string $field): string => "Updated {$field} on job #{$id}";
+
+        [$changed, $normalized] = AuditHelper::diffAndRecord('job', (int) $id, $existing, $data, $updatableFields, $userId, $reason, null, $reasonFor, true);
+
         $fieldsToUpdate = [];
         $params = [];
-
-        foreach ($updatableFields as $field) {
-            if (!array_key_exists($field, $data)) {
-                continue;
-            }
-
-            $oldVal = $existing[$field] ?? null;
-            $newVal = $data[$field];
-
-            $oldStr = $oldVal !== null ? (string) $oldVal : null;
-            $newStr = $newVal !== null ? (string) $newVal : null;
-
-            if ($oldStr !== $newStr) {
-                Correction::record(
-                    'job',
-                    (int) $id,
-                    $field,
-                    $oldStr,
-                    $newStr,
-                    $userId,
-                    $reason ?? "Updated {$field} on job #{$id}"
-                );
-
-                $fieldsToUpdate[] = "`{$field}` = ?";
-                $params[] = $newVal;
-            }
+        foreach ($changed as $field => $val) {
+            $fieldsToUpdate[] = "`{$field}` = ?";
+            $params[] = $val;
         }
 
         if (!empty($fieldsToUpdate)) {

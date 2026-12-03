@@ -140,6 +140,118 @@ assertTest(
 
 
 
+// 7. Null preserved ($preserveNulls = true)
+$entityIdNull = $entityId + 1;
+$nullCurrent = [
+    'to_val' => null,
+    'to_null' => 'existing',
+    'stay_null' => null,
+];
+$nullData = [
+    'to_val' => 'filled',
+    'to_null' => null,
+    'stay_null' => null,
+];
+[$nullChanged, $nullNormalized] = AuditHelper::diffAndRecord(
+    $entityType,
+    $entityIdNull,
+    $nullCurrent,
+    $nullData,
+    ['to_val', 'to_null', 'stay_null'],
+    7,
+    'Family B null test',
+    null,
+    null,
+    true
+);
+$nullRows = Db::fetchAll(
+    'SELECT * FROM correction WHERE entity_type = ? AND entity_id = ? ORDER BY id ASC',
+    [$entityType, $entityIdNull]
+);
+$toValRows = array_values(array_filter($nullRows, fn($r) => $r['field_name'] === 'to_val'));
+$toNullRows = array_values(array_filter($nullRows, fn($r) => $r['field_name'] === 'to_null'));
+$stayNullRows = array_values(array_filter($nullRows, fn($r) => $r['field_name'] === 'stay_null'));
+assertTest(
+    count($nullRows) === 2
+    && count($toValRows) === 1 && $toValRows[0]['old_value'] === null && $toValRows[0]['new_value'] === 'filled'
+    && count($toNullRows) === 1 && $toNullRows[0]['old_value'] === 'existing' && $toNullRows[0]['new_value'] === null
+    && count($stayNullRows) === 0
+    && count($nullChanged) === 2 && array_key_exists('to_null', $nullChanged) && $nullChanged['to_null'] === null,
+    "7. Null preserved (\$preserveNulls = true): null->val records old as NULL, val->null records new as NULL, null->null records NOTHING",
+    $passes,
+    $failures
+);
+
+// 8. Per-field reason callback + explicit $reason override
+$entityIdReasonDefault = $entityId + 2;
+$entityIdReasonOverride = $entityId + 3;
+$reasonFor = static fn(string $field): string => "Updated {$field} on block #99";
+AuditHelper::diffAndRecord(
+    $entityType,
+    $entityIdReasonDefault,
+    ['title' => 'A'],
+    ['title' => 'B'],
+    ['title'],
+    7,
+    null,
+    null,
+    $reasonFor,
+    true
+);
+AuditHelper::diffAndRecord(
+    $entityType,
+    $entityIdReasonOverride,
+    ['title' => 'A'],
+    ['title' => 'B'],
+    ['title'],
+    7,
+    'Explicit override reason',
+    null,
+    $reasonFor,
+    true
+);
+$reasonDefaultRows = Db::fetchAll(
+    'SELECT * FROM correction WHERE entity_type = ? AND entity_id = ? ORDER BY id ASC',
+    [$entityType, $entityIdReasonDefault]
+);
+$reasonOverrideRows = Db::fetchAll(
+    'SELECT * FROM correction WHERE entity_type = ? AND entity_id = ? ORDER BY id ASC',
+    [$entityType, $entityIdReasonOverride]
+);
+assertTest(
+    count($reasonDefaultRows) === 1
+    && $reasonDefaultRows[0]['reason'] === 'Updated title on block #99'
+    && count($reasonOverrideRows) === 1
+    && $reasonOverrideRows[0]['reason'] === 'Explicit override reason',
+    "8. Per-field reason: \$reasonFor supplies default when \$reason is null; explicit \$reason overrides the callback",
+    $passes,
+    $failures
+);
+
+// 9. Default still string-casts ($preserveNulls = false)
+$entityIdDefaultCast = $entityId + 4;
+AuditHelper::diffAndRecord(
+    $entityType,
+    $entityIdDefaultCast,
+    ['notes' => null],
+    ['notes' => 'added'],
+    ['notes'],
+    7,
+    'Family A string-cast guard'
+);
+$defaultCastRows = Db::fetchAll(
+    'SELECT * FROM correction WHERE entity_type = ? AND entity_id = ? ORDER BY id ASC',
+    [$entityType, $entityIdDefaultCast]
+);
+assertTest(
+    count($defaultCastRows) === 1
+    && $defaultCastRows[0]['old_value'] === ''
+    && $defaultCastRows[0]['new_value'] === 'added',
+    "9. Default still string-casts (\$preserveNulls = false): null old value records as ''",
+    $passes,
+    $failures
+);
+
 echo "\n========================================\n";
 echo "AuditHelper Verification Summary:\n";
 echo "Passes: " . count($passes) . "\n";

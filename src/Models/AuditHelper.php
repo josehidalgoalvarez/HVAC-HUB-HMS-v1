@@ -10,20 +10,20 @@ final class AuditHelper
      * Diff $data against $current over $allowedFields and record one
      * Correction row per CHANGED field. Returns [$changed, $normalized]:
      * - $changed: field => normalized new value, ONLY fields whose
-     *   string-cast value differs from the current value.
+     *   value differs from the current value.
      * - $normalized: field => normalized new value, ALL fields present
      *   in $data (in $allowedFields order).
-     * $normalize is an optional callable fn(string $field, mixed $value): mixed
-     * applied to the NEW value before comparison (e.g. json_encode for JSON
-     * columns). A CURRENT value that is an array is normalized the same way
-     * the call sites do today (json_encode with JSON_UNESCAPED_SLASHES).
-     * Comparison is (string)$old !== (string)$new and the Correction::record
-     * call passes the string-cast values, EXACTLY as Part::update and
-     * Watch::update do today (so a null old value records as '').
-     * Correction::record itself also skips identical old/new.
-     * The caller keeps its own UPDATE: Family A builds SET fragments from
-     * $normalized (all present fields); Family B builds them from $changed
-     * (only changed fields). Neither family changes behavior.
+     *
+     * Optional parameters:
+     * - $normalize: fn(string $field, mixed $value): mixed applied to the NEW
+     *   value before comparison (e.g. json_encode for JSON columns). A CURRENT
+     *   value that is an array is normalized with json_encode(..., JSON_UNESCAPED_SLASHES).
+     * - $reasonFor: fn(string $field): ?string providing a default reason per
+     *   field when $reason is null (an explicit $reason always wins).
+     * - $preserveNulls: when false (Family A: Part, Watch; SET from $normalized),
+     *   compares and records (string)$old / (string)$new (null old records as '').
+     *   When true (Family B: RunSheetBlock, Notice, Job, RunSheet; SET from $changed),
+     *   preserves null as null in both comparison and Correction::record.
      */
     public static function diffAndRecord(
         string $entityType,
@@ -33,7 +33,9 @@ final class AuditHelper
         array $allowedFields,
         ?int $userId,
         ?string $reason,
-        ?callable $normalize = null
+        ?callable $normalize = null,
+        ?callable $reasonFor = null,
+        bool $preserveNulls = false
     ): array {
         $changed = [];
         $normalized = [];
@@ -55,8 +57,17 @@ final class AuditHelper
                 $oldVal = json_encode($oldVal, JSON_UNESCAPED_SLASHES);
             }
 
-            if ((string) $oldVal !== (string) $val) {
-                Correction::record($entityType, $entityId, $field, (string) $oldVal, (string) $val, $userId, $reason);
+            $effectiveReason = $reason ?? ($reasonFor !== null ? ($reasonFor)($field) : null);
+
+            if ($preserveNulls) {
+                $oldStr = $oldVal !== null ? (string) $oldVal : null;
+                $newStr = $val !== null ? (string) $val : null;
+                if ($oldStr !== $newStr) {
+                    Correction::record($entityType, $entityId, $field, $oldStr, $newStr, $userId, $effectiveReason);
+                    $changed[$field] = $val;
+                }
+            } elseif ((string) $oldVal !== (string) $val) {
+                Correction::record($entityType, $entityId, $field, (string) $oldVal, (string) $val, $userId, $effectiveReason);
                 $changed[$field] = $val;
             }
         }

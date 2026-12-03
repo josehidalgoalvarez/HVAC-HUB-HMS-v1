@@ -211,37 +211,16 @@ class RunSheet
         }
 
         $updatableFields = ['tech_id', 'title', 'run_date', 'status', 'route_order', 'notes'];
+        $normalize = static fn(string $field, mixed $value): mixed => is_array($value) ? json_encode($value) : $value;
+        $reasonFor = static fn(string $field): string => "Updated {$field} on run sheet";
+
+        [$changed, $normalized] = AuditHelper::diffAndRecord('run_sheet', (int) $id, $existing, $data, $updatableFields, $userId, $reason, $normalize, $reasonFor, true);
+
         $fieldsToUpdate = [];
         $params = [];
-
-        foreach ($updatableFields as $field) {
-            if (!array_key_exists($field, $data)) {
-                continue;
-            }
-
-            $oldVal = $existing[$field] ?? null;
-            $newVal = $data[$field];
-            if (is_array($newVal)) {
-                $newVal = json_encode($newVal);
-            }
-
-            $oldStr = $oldVal !== null ? (string) $oldVal : null;
-            $newStr = $newVal !== null ? (string) $newVal : null;
-
-            if ($oldStr !== $newStr) {
-                Correction::record(
-                    'run_sheet',
-                    (int) $id,
-                    $field,
-                    $oldStr,
-                    $newStr,
-                    $userId,
-                    $reason ?? "Updated {$field} on run sheet"
-                );
-
-                $fieldsToUpdate[] = "`{$field}` = ?";
-                $params[] = $newVal;
-            }
+        foreach ($changed as $field => $val) {
+            $fieldsToUpdate[] = "`{$field}` = ?";
+            $params[] = $val;
         }
 
         if (!empty($fieldsToUpdate)) {

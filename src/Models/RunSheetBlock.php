@@ -196,35 +196,15 @@ class RunSheetBlock
             $data['required_parts'] = implode(', ', $data['required_parts']);
         }
 
+        $reasonFor = static fn(string $field): string => "Updated {$field} on block #{$id}";
+
+        [$changed, $normalized] = AuditHelper::diffAndRecord('run_sheet_block', (int) $id, $existing, $data, $updatableFields, $userId, $reason, null, $reasonFor, true);
+
         $fieldsToUpdate = [];
         $params = [];
-
-        foreach ($updatableFields as $field) {
-            if (!array_key_exists($field, $data)) {
-                continue;
-            }
-
-            $oldVal = $existing[$field] ?? null;
-            $newVal = $data[$field];
-
-            // Normalize comparison
-            $oldStr = $oldVal !== null ? (string) $oldVal : null;
-            $newStr = $newVal !== null ? (string) $newVal : null;
-
-            if ($oldStr !== $newStr) {
-                Correction::record(
-                    'run_sheet_block',
-                    (int) $id,
-                    $field,
-                    $oldStr,
-                    $newStr,
-                    $userId,
-                    $reason ?? "Updated {$field} on block #{$id}"
-                );
-
-                $fieldsToUpdate[] = "`{$field}` = ?";
-                $params[] = $newVal;
-            }
+        foreach ($changed as $field => $val) {
+            $fieldsToUpdate[] = "`{$field}` = ?";
+            $params[] = $val;
         }
 
         if (!empty($fieldsToUpdate)) {
