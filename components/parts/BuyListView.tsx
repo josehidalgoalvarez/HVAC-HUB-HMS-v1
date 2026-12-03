@@ -5,6 +5,7 @@ import { PullToRefresh } from '../common/PullToRefresh';
 import { TextInput, Select, Field } from '../common/FormFields';
 import { LoadingState } from '../common/LoadingState';
 import { EmptyState } from '../common/EmptyState';
+import { ModalError } from '../common/ModalError';
 import Button from '../ui/Button';
 import type { ManualBuyItem, ShoppingListResponse, SupplierRecord, Ticket } from '../../types/domain';
 
@@ -603,19 +604,10 @@ export const BuyListView: React.FC<BuyListViewProps> = ({ onBack, onOpenTicket }
       )}
 
       {/* Action / loud error alert (e.g. offline delete or network error) */}
-      {actionError && (
-        <div className="p-3 text-xs bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300 border border-red-200 dark:border-red-900 rounded-xl flex items-center gap-2 animate-fadeIn">
-          <span aria-hidden="true" className="material-symbols-outlined text-[18px] shrink-0">warning</span>
-          <span className="font-semibold">{actionError}</span>
-        </div>
-      )}
+      <ModalError message={actionError} />
 
       {/* General error alert */}
-      {error && (
-        <div className="p-3 text-xs bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300 border border-red-200 dark:border-red-900 rounded-xl">
-          {error}
-        </div>
-      )}
+      <ModalError message={error} />
 
       {/* Manual Add Accordion / Form */}
       {isAddFormOpen && (

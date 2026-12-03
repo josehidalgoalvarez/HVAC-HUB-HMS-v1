@@ -3,6 +3,7 @@ import { apiClient } from '../../src/api/client';
 import Button from '../ui/Button';
 import { EmptyState } from '../common/EmptyState';
 import { LoadingState } from '../common/LoadingState';
+import { ModalError } from '../common/ModalError';
 import type { ShoppingListResponse, Ticket } from '../../types/domain';
 
 interface ShoppingListSectionProps {
@@ -142,11 +143,7 @@ export const ShoppingListSection: React.FC<ShoppingListSectionProps> = ({ onOpen
         )}
       </div>
 
-      {error && (
-        <div className="p-3 text-xs bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300 rounded-xl">
-          {error}
-        </div>
-      )}
+      <ModalError message={error} />
 
       {/* Generated Shopping List Output */}
       {loading ? (

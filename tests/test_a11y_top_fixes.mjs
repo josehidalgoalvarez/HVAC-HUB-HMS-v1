@@ -167,9 +167,10 @@ for (const fpath of allTsx) {
 
 // Floor lowered 668 -> 667 (Nov 30): TicketIntakeModal migration (useModalState run 9)
 // replaces the inline error banner with message-only ModalError, removing the banner's ONE error icon span.
+// Floor lowered 667 -> 666 (Dec 2): BuyListView actionError banner converged to ModalError (banner convergence run) — the warning glyph span was removed with the banner.
 // Assertion 5.2 (aria-hidden) is unchanged and remains the real accessibility check.
 assert(
-  totalGlyphSpans >= 667,
+  totalGlyphSpans >= 666,
   `5.1 Checked material-symbols glyph spans across codebase (total: ${totalGlyphSpans})`
 );
 assert(
