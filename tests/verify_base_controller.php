@@ -10,6 +10,7 @@ use App\Controllers\EquipmentController;
 use App\Controllers\IntakeController;
 use App\Controllers\JobController;
 use App\Controllers\NoticeController;
+use App\Controllers\PartController;
 use App\Controllers\RunSheetController;
 use App\Controllers\TicketController;
 use App\Controllers\WatchController;
@@ -100,6 +101,12 @@ $app->patch('/api/jobs/{id}', [JobController::class, 'update']);
 $app->post('/api/jobs/{id}/parts-used', [JobController::class, 'addPartsUsed']);
 $app->post('/api/jobs/{id}/notes', [JobController::class, 'addNotes']);
 $app->post('/api/jobs/sync', [JobController::class, 'batchSync']);
+$app->get('/api/parts', [PartController::class, 'index']);
+$app->post('/api/parts', [PartController::class, 'create']);
+$app->get('/api/parts/{id}', [PartController::class, 'show']);
+$app->post('/api/parts/{id}/use', [PartController::class, 'usePart']);
+$app->post('/api/stockpiles', [PartController::class, 'createStockpile']);
+$app->post('/api/shopping-lists/from-tickets', [PartController::class, 'shoppingList']);
 
 function dispatchRequest($app, string $method, string $path, ?array $body = null): array
 {
@@ -679,6 +686,95 @@ assertTest(
     && array_key_exists('error', $resJobSync['body'])
     && $resJobSync['body']['error'] === null,
     "39. POST /api/jobs/sync with empty mutations array returns 200 and data.synced_count is 0",
+    $passes,
+    $failures
+);
+
+// 40. GET /api/parts returns 200 with envelope {data: [...], error: null}
+$resPartList = dispatchRequest($app, 'GET', '/api/parts');
+assertTest(
+    $resPartList['status'] === 200
+    && is_array($resPartList['body'])
+    && array_key_exists('data', $resPartList['body'])
+    && is_array($resPartList['body']['data'])
+    && array_key_exists('error', $resPartList['body'])
+    && $resPartList['body']['error'] === null,
+    "40. GET /api/parts returns 200 with envelope {data: [...], error: null}",
+    $passes,
+    $failures
+);
+
+// 41. POST /api/parts with a valid body returns 201 and the created part in data
+$resPartCreate = dispatchRequest($app, 'POST', '/api/parts', [
+    'name' => 'Capacitor 35/5 uF',
+    'part_number' => 'CAP-35-5',
+    'quantity_on_hand' => 5,
+    'stockpile_id' => $seededStockpileId,
+]);
+$createdPartId = (int) ($resPartCreate['body']['data']['id'] ?? 0);
+assertTest(
+    $resPartCreate['status'] === 201
+    && $createdPartId > 0
+    && ($resPartCreate['body']['data']['name'] ?? null) === 'Capacitor 35/5 uF'
+    && array_key_exists('error', $resPartCreate['body'])
+    && $resPartCreate['body']['error'] === null,
+    "41. POST /api/parts with a valid body returns 201 and created part in data",
+    $passes,
+    $failures
+);
+
+// 42. GET /api/parts/999999 returns 404 with error.code = 'not_found'
+$resPartMissing = dispatchRequest($app, 'GET', '/api/parts/999999');
+assertTest(
+    $resPartMissing['status'] === 404
+    && array_key_exists('data', $resPartMissing['body'])
+    && $resPartMissing['body']['data'] === null
+    && ($resPartMissing['body']['error']['code'] ?? null) === 'not_found',
+    "42. GET /api/parts/999999 returns 404 with error.code = 'not_found'",
+    $passes,
+    $failures
+);
+
+// 43. POST /api/parts/{id}/use on the case-41 part with quantity 1 returns 200 and result in data
+$resPartUse = dispatchRequest($app, 'POST', "/api/parts/{$createdPartId}/use", [
+    'quantity' => 1,
+    'stockpile_id' => $seededStockpileId,
+]);
+assertTest(
+    $resPartUse['status'] === 200
+    && (int) ($resPartUse['body']['data']['quantity_used'] ?? 0) === 1
+    && (int) ($resPartUse['body']['data']['new_quantity'] ?? -1) === 4
+    && array_key_exists('error', $resPartUse['body'])
+    && $resPartUse['body']['error'] === null,
+    "43. POST /api/parts/{id}/use with quantity 1 returns 200 and result in data",
+    $passes,
+    $failures
+);
+
+// 44. POST /api/stockpiles with a valid body returns 201 and created stockpile in data
+$resStockpileCreate = dispatchRequest($app, 'POST', '/api/stockpiles', [
+    'name' => 'Van 2',
+    'location' => 'Service Van 2',
+]);
+assertTest(
+    $resStockpileCreate['status'] === 201
+    && (int) ($resStockpileCreate['body']['data']['id'] ?? 0) > 0
+    && ($resStockpileCreate['body']['data']['name'] ?? null) === 'Van 2'
+    && array_key_exists('error', $resStockpileCreate['body'])
+    && $resStockpileCreate['body']['error'] === null,
+    "44. POST /api/stockpiles with a valid body returns 201 and created stockpile in data",
+    $passes,
+    $failures
+);
+
+// 45. POST /api/shopping-lists/from-tickets with an empty body returns 400 with error.code = 'validation_error'
+$resShoppingEmpty = dispatchRequest($app, 'POST', '/api/shopping-lists/from-tickets', []);
+assertTest(
+    $resShoppingEmpty['status'] === 400
+    && array_key_exists('data', $resShoppingEmpty['body'])
+    && $resShoppingEmpty['body']['data'] === null
+    && ($resShoppingEmpty['body']['error']['code'] ?? null) === 'validation_error',
+    "45. POST /api/shopping-lists/from-tickets with empty body returns 400 with error.code = 'validation_error'",
     $passes,
     $failures
 );

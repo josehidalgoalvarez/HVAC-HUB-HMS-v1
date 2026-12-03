@@ -17,7 +17,7 @@ use Throwable;
  * Handles catalog search, stockpile lookups, part usage recording,
  * harvest-first shopping lists, and supplier contact directory.
  */
-class PartController
+class PartController extends BaseController
 {
     /**
      * GET /api/parts
@@ -44,7 +44,7 @@ class PartController
             $parts = Part::findAll($filters);
             return $this->respondWithEtag($request, $parts);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', $e->getMessage(), 500);
+            return $this->fail('server_error', $e->getMessage(), 500);
         }
     }
 
@@ -60,7 +60,7 @@ class PartController
 
         // Both technician and management roles are authorized to create parts / write to stash
         if ($user && !in_array($user['role'] ?? '', [Auth::ROLE_TECH, Auth::ROLE_MANAGEMENT], true)) {
-            return Auth::jsonError('forbidden', "Access denied for role '{$user['role']}'. Technician or management role required.", 403);
+            return $this->fail('forbidden', "Access denied for role '{$user['role']}'. Technician or management role required.", 403);
         }
 
         try {
@@ -68,9 +68,9 @@ class PartController
                 $body['user_id'] = (int) $user['id'];
             }
             $part = Part::create($body);
-            return Auth::jsonSuccess($part, 201);
+            return $this->respond($part, 201);
         } catch (Throwable $e) {
-            return Auth::jsonError('validation_error', $e->getMessage(), 400);
+            return $this->fail('validation_error', $e->getMessage(), 400);
         }
     }
 
@@ -84,10 +84,10 @@ class PartController
         $part = Part::findById($id);
 
         if ($part === null) {
-            return Auth::jsonError('not_found', "Part #{$id} not found", 404);
+            return $this->fail('not_found', "Part #{$id} not found", 404);
         }
 
-        return Auth::jsonSuccess($part);
+        return $this->respond($part);
     }
 
     /**
@@ -102,7 +102,7 @@ class PartController
 
         $user = $request->getAttribute('user');
         if ($user && !in_array($user['role'] ?? '', [Auth::ROLE_TECH, Auth::ROLE_MANAGEMENT], true)) {
-            return Auth::jsonError('forbidden', "Access denied for role '{$user['role']}'. Technician or management role required.", 403);
+            return $this->fail('forbidden', "Access denied for role '{$user['role']}'. Technician or management role required.", 403);
         }
 
         $userId = $user['id'] ?? null;
@@ -110,9 +110,9 @@ class PartController
 
         try {
             $updated = Part::update($id, $body, $userId ? (int) $userId : null, $reason);
-            return Auth::jsonSuccess($updated);
+            return $this->respond($updated);
         } catch (Throwable $e) {
-            return Auth::jsonError('update_failed', $e->getMessage(), 400);
+            return $this->fail('update_failed', $e->getMessage(), 400);
         }
     }
 
@@ -132,7 +132,7 @@ class PartController
 
         $user = $request->getAttribute('user');
         if ($user && !in_array($user['role'] ?? '', [Auth::ROLE_TECH, Auth::ROLE_MANAGEMENT], true)) {
-            return Auth::jsonError('forbidden', "Access denied for role '{$user['role']}'. Technician or management role required.", 403);
+            return $this->fail('forbidden', "Access denied for role '{$user['role']}'. Technician or management role required.", 403);
         }
 
         $quantity = isset($body['quantity']) ? (int) $body['quantity'] : 1;
@@ -151,9 +151,9 @@ class PartController
                 $reason
             );
 
-            return Auth::jsonSuccess($result);
+            return $this->respond($result);
         } catch (Throwable $e) {
-            return Auth::jsonError('part_use_failed', $e->getMessage(), 400);
+            return $this->fail('part_use_failed', $e->getMessage(), 400);
         }
     }
 
@@ -167,7 +167,7 @@ class PartController
             $stockpiles = Stockpile::findAll();
             return $this->respondWithEtag($request, $stockpiles);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', $e->getMessage(), 500);
+            return $this->fail('server_error', $e->getMessage(), 500);
         }
     }
 
@@ -181,9 +181,9 @@ class PartController
 
         try {
             $stockpile = Stockpile::create($body);
-            return Auth::jsonSuccess($stockpile, 201);
+            return $this->respond($stockpile, 201);
         } catch (Throwable $e) {
-            return Auth::jsonError('validation_error', $e->getMessage(), 400);
+            return $this->fail('validation_error', $e->getMessage(), 400);
         }
     }
 
@@ -195,19 +195,19 @@ class PartController
     {
         $id = (int) ($args['id'] ?? 0);
         if ($id <= 0) {
-            return Auth::jsonError('not_found', 'Stockpile not found', 404);
+            return $this->fail('not_found', 'Stockpile not found', 404);
         }
 
         try {
             $stockpile = Stockpile::findById($id);
             if ($stockpile === null) {
-                return Auth::jsonError('not_found', 'Stockpile not found', 404);
+                return $this->fail('not_found', 'Stockpile not found', 404);
             }
 
             $parts = Stockpile::getParts($id);
             return $this->respondWithEtag($request, $parts);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', $e->getMessage(), 500);
+            return $this->fail('server_error', $e->getMessage(), 500);
         }
     }
 
@@ -219,19 +219,19 @@ class PartController
     {
         $id = (int) ($args['id'] ?? 0);
         if ($id <= 0) {
-            return Auth::jsonError('not_found', 'Stockpile not found', 404);
+            return $this->fail('not_found', 'Stockpile not found', 404);
         }
 
         try {
             $stockpile = Stockpile::findById($id);
             if ($stockpile === null) {
-                return Auth::jsonError('not_found', 'Stockpile not found', 404);
+                return $this->fail('not_found', 'Stockpile not found', 404);
             }
 
             $appliances = Stockpile::getAppliances($id);
             return $this->respondWithEtag($request, $appliances);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', $e->getMessage(), 500);
+            return $this->fail('server_error', $e->getMessage(), 500);
         }
     }
 
@@ -243,7 +243,7 @@ class PartController
     {
         $id = (int) ($args['id'] ?? 0);
         if ($id <= 0) {
-            return Auth::jsonError('not_found', 'Stockpile not found', 404);
+            return $this->fail('not_found', 'Stockpile not found', 404);
         }
 
         $user = Auth::getCurrentUser();
@@ -254,11 +254,11 @@ class PartController
 
         try {
             $created = Stockpile::createStoredAppliance($id, $body, $userId, $userName);
-            return Auth::jsonSuccess($created, 201);
+            return $this->respond($created, 201);
         } catch (\InvalidArgumentException $e) {
-            return Auth::jsonError('validation_error', $e->getMessage(), 400);
+            return $this->fail('validation_error', $e->getMessage(), 400);
         } catch (Throwable $e) {
-            return Auth::jsonError('bad_request', $e->getMessage(), 400);
+            return $this->fail('bad_request', $e->getMessage(), 400);
         }
     }
 
@@ -270,7 +270,7 @@ class PartController
     {
         $id = (int) ($args['id'] ?? 0);
         if ($id <= 0) {
-            return Auth::jsonError('not_found', 'Appliance not found', 404);
+            return $this->fail('not_found', 'Appliance not found', 404);
         }
 
         $user = Auth::getCurrentUser();
@@ -280,9 +280,9 @@ class PartController
 
         try {
             $result = Stockpile::moveAppliance($id, $body, $userId);
-            return Auth::jsonSuccess($result);
+            return $this->respond($result);
         } catch (Throwable $e) {
-            return Auth::jsonError('bad_request', $e->getMessage(), 400);
+            return $this->fail('bad_request', $e->getMessage(), 400);
         }
     }
 
@@ -294,14 +294,14 @@ class PartController
     {
         $id = (int) ($args['id'] ?? 0);
         if ($id <= 0) {
-            return Auth::jsonError('not_found', 'Appliance not found', 404);
+            return $this->fail('not_found', 'Appliance not found', 404);
         }
 
         try {
             $movements = Stockpile::getApplianceMovements($id);
             return $this->respondWithEtag($request, $movements);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', $e->getMessage(), 500);
+            return $this->fail('server_error', $e->getMessage(), 500);
         }
     }
 
@@ -313,7 +313,7 @@ class PartController
     {
         $id = (int) ($args['id'] ?? 0);
         if ($id <= 0) {
-            return Auth::jsonError('not_found', 'Stockpile not found', 404);
+            return $this->fail('not_found', 'Stockpile not found', 404);
         }
 
         $user = Auth::getCurrentUser();
@@ -325,9 +325,9 @@ class PartController
 
         try {
             $result = Stockpile::recordCountAudit($id, $counts, $userId, $userName);
-            return Auth::jsonSuccess($result);
+            return $this->respond($result);
         } catch (Throwable $e) {
-            return Auth::jsonError('bad_request', $e->getMessage(), 400);
+            return $this->fail('bad_request', $e->getMessage(), 400);
         }
     }
 
@@ -339,7 +339,7 @@ class PartController
     {
         $id = (int) ($args['id'] ?? 0);
         if ($id <= 0) {
-            return Auth::jsonError('not_found', 'Stockpile not found', 404);
+            return $this->fail('not_found', 'Stockpile not found', 404);
         }
 
         $params = $request->getQueryParams();
@@ -349,7 +349,7 @@ class PartController
             $history = Stockpile::getAuditHistory($id, $allocationId);
             return $this->respondWithEtag($request, $history);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', $e->getMessage(), 500);
+            return $this->fail('server_error', $e->getMessage(), 500);
         }
     }
 
@@ -363,7 +363,7 @@ class PartController
             $suppliers = Supplier::findAll();
             return $this->respondWithEtag($request, $suppliers);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', $e->getMessage(), 500);
+            return $this->fail('server_error', $e->getMessage(), 500);
         }
     }
 
@@ -400,9 +400,9 @@ class PartController
 
         try {
             $supplier = Supplier::create($body);
-            return Auth::jsonSuccess($supplier, 201);
+            return $this->respond($supplier, 201);
         } catch (Throwable $e) {
-            return Auth::jsonError('validation_error', $e->getMessage(), 400);
+            return $this->fail('validation_error', $e->getMessage(), 400);
         }
     }
 
@@ -420,14 +420,14 @@ class PartController
         $ticketIds = $body['ticket_ids'] ?? [];
 
         if (!is_array($ticketIds) || empty($ticketIds)) {
-            return Auth::jsonError('validation_error', 'ticket_ids array is required', 400);
+            return $this->fail('validation_error', 'ticket_ids array is required', 400);
         }
 
         try {
             $list = Part::buildShoppingListFromTickets($ticketIds);
-            return Auth::jsonSuccess($list);
+            return $this->respond($list);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', $e->getMessage(), 500);
+            return $this->fail('server_error', $e->getMessage(), 500);
         }
     }
 }
