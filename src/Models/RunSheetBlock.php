@@ -100,8 +100,8 @@ class RunSheetBlock
         $tools = isset($data['required_tools']) ? (is_array($data['required_tools']) ? implode(', ', $data['required_tools']) : (string) $data['required_tools']) : null;
         $parts = isset($data['required_parts']) ? (is_array($data['required_parts']) ? implode(', ', $data['required_parts']) : (string) $data['required_parts']) : null;
 
-        // Auto-fill building/unit from ticket if missing
-        if ($ticketId && (!$buildingId || !$unitId)) {
+        // Auto-fill missing fields from the ticket (each fill is independent)
+        if ($ticketId) {
             $t = Ticket::findById($ticketId);
             if ($t) {
                 if (!$buildingId) {

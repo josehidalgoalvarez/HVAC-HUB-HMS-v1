@@ -144,6 +144,19 @@ assertTest($freshIndoor['rain_expected'] === false, "3.3 Indoor ticket never tri
 assertTest($blockRainy['work_exposure'] === 'exterior', "3.4 RunSheetBlock inherits work_exposure from ticket", $passes, $failures);
 assertTest($blockRainy['rain_expected'] === true, "3.5 RunSheetBlock defines rain_expected = true on rainy day", $passes, $failures);
 
+$tAutofillTicket = Ticket::create([
+    'title' => 'Thermostat not working',
+    'work_exposure' => 'indoor',
+]);
+$blockAutofill = RunSheetBlock::create($rsRainy['id'], [
+    'ticket_id' => $tAutofillTicket['id'],
+    'building_id' => 1,
+    'unit_id' => 1,
+    // NO title passed — defaults to 'Scheduled Task'
+]);
+assertTest($blockAutofill['title'] === 'Thermostat not working', "3.6 RunSheetBlock fills title from ticket even when building and unit are passed explicitly", $passes, $failures);
+assertTest(str_contains($blockAutofill['required_tools'] ?? '', 'Hand Tools') && str_contains($blockAutofill['required_parts'] ?? '', 'Smart Thermostat'), "3.7 RunSheetBlock infers tools and parts from ticket even when building and unit are passed explicitly", $passes, $failures);
+
 WeatherService::clearMock();
 
 // --- 4. Purge Verification: Zero Retired Watch Rows ---
