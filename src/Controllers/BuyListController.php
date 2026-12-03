@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Auth;
 use App\Models\BuyListItem;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -15,7 +14,7 @@ use Throwable;
  * BuyListController
  * Handles endpoints for manual items in the shared Buy List.
  */
-class BuyListController
+class BuyListController extends BaseController
 {
     /**
      * GET /api/buy-list/manual
@@ -25,9 +24,9 @@ class BuyListController
     {
         try {
             $items = BuyListItem::findAll();
-            return Auth::jsonSuccess($items);
+            return $this->respond($items);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', $e->getMessage(), 500);
+            return $this->fail('server_error', $e->getMessage(), 500);
         }
     }
 
@@ -41,11 +40,11 @@ class BuyListController
 
         try {
             $item = BuyListItem::create($body);
-            return Auth::jsonSuccess($item, 201);
+            return $this->respond($item, 201);
         } catch (InvalidArgumentException $e) {
-            return Auth::jsonError('validation_error', $e->getMessage(), 400);
+            return $this->fail('validation_error', $e->getMessage(), 400);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', $e->getMessage(), 500);
+            return $this->fail('server_error', $e->getMessage(), 500);
         }
     }
 
@@ -57,18 +56,18 @@ class BuyListController
     {
         $id = (int) ($args['id'] ?? 0);
         if ($id <= 0) {
-            return Auth::jsonError('not_found', 'Buy list item not found', 404);
+            return $this->fail('not_found', 'Buy list item not found', 404);
         }
 
         try {
             $deleted = BuyListItem::delete($id);
             if (!$deleted) {
-                return Auth::jsonError('not_found', 'Buy list item not found', 404);
+                return $this->fail('not_found', 'Buy list item not found', 404);
             }
 
-            return Auth::jsonSuccess(['deleted' => true, 'id' => $id]);
+            return $this->respond(['deleted' => true, 'id' => $id]);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', $e->getMessage(), 500);
+            return $this->fail('server_error', $e->getMessage(), 500);
         }
     }
 }
