@@ -8,6 +8,7 @@ use App\Config;
 use App\Controllers\BuyListController;
 use App\Controllers\EquipmentController;
 use App\Controllers\IntakeController;
+use App\Controllers\NoticeController;
 use App\Controllers\WatchController;
 use App\Db;
 use Slim\Factory\AppFactory;
@@ -69,6 +70,11 @@ $app->get('/api/stockpiles/{id}/equipment', [EquipmentController::class, 'listBy
 $app->post('/api/stockpiles/{id}/equipment', [EquipmentController::class, 'createForStockpile']);
 $app->patch('/api/equipment/{id}', [EquipmentController::class, 'update']);
 $app->delete('/api/equipment/{id}', [EquipmentController::class, 'delete']);
+$app->get('/api/notices', [NoticeController::class, 'index']);
+$app->post('/api/notices', [NoticeController::class, 'create']);
+$app->get('/api/notices/{id}', [NoticeController::class, 'show']);
+$app->patch('/api/notices/{id}', [NoticeController::class, 'update']);
+$app->get('/api/notices/{id}/gate-status', [NoticeController::class, 'gateStatus']);
 
 function dispatchRequest($app, string $method, string $path, ?array $body = null): array
 {
@@ -320,6 +326,77 @@ assertTest(
     && $resEquipDeleteMissing['body']['data'] === null
     && ($resEquipDeleteMissing['body']['error']['code'] ?? null) === 'not_found',
     "16. DELETE /api/equipment/999999 returns 404 with error.code = 'not_found'",
+    $passes,
+    $failures
+);
+
+// 17. GET /api/notices returns 200 with envelope {data: [...], error: null}
+$resNoticeList = dispatchRequest($app, 'GET', '/api/notices');
+assertTest(
+    $resNoticeList['status'] === 200
+    && is_array($resNoticeList['body'])
+    && array_key_exists('data', $resNoticeList['body'])
+    && is_array($resNoticeList['body']['data'])
+    && array_key_exists('error', $resNoticeList['body'])
+    && $resNoticeList['body']['error'] === null,
+    "17. GET /api/notices returns 200 with envelope {data: [...], error: null}",
+    $passes,
+    $failures
+);
+
+// 18. POST /api/notices with a valid body (entry_start set) returns 201 and the created notice in data
+$resNoticeCreate = dispatchRequest($app, 'POST', '/api/notices', [
+    'building_id' => 1,
+    'title' => 'Entry Notice 229-104',
+    'entry_start' => '2026-12-10 09:00:00',
+]);
+$createdNoticeId = (int) ($resNoticeCreate['body']['data']['id'] ?? 0);
+assertTest(
+    $resNoticeCreate['status'] === 201
+    && $createdNoticeId > 0
+    && ($resNoticeCreate['body']['data']['title'] ?? null) === 'Entry Notice 229-104'
+    && !empty($resNoticeCreate['body']['data']['serve_by_deadline'])
+    && array_key_exists('error', $resNoticeCreate['body'])
+    && $resNoticeCreate['body']['error'] === null,
+    "18. POST /api/notices with a valid body (entry_start set) returns 201 and created notice in data",
+    $passes,
+    $failures
+);
+
+// 19. POST /api/notices with an empty body returns 400 with error.code = 'validation_error' (pins entry_start gate)
+$resNoticeInvalid = dispatchRequest($app, 'POST', '/api/notices', []);
+assertTest(
+    $resNoticeInvalid['status'] === 400
+    && array_key_exists('data', $resNoticeInvalid['body'])
+    && $resNoticeInvalid['body']['data'] === null
+    && ($resNoticeInvalid['body']['error']['code'] ?? null) === 'validation_error',
+    "19. POST /api/notices with an empty body returns 400 with error.code = 'validation_error'",
+    $passes,
+    $failures
+);
+
+// 20. GET /api/notices/999999 returns 404 with error.code = 'not_found'
+$resNoticeMissing = dispatchRequest($app, 'GET', '/api/notices/999999');
+assertTest(
+    $resNoticeMissing['status'] === 404
+    && array_key_exists('data', $resNoticeMissing['body'])
+    && $resNoticeMissing['body']['data'] === null
+    && ($resNoticeMissing['body']['error']['code'] ?? null) === 'not_found',
+    "20. GET /api/notices/999999 returns 404 with error.code = 'not_found'",
+    $passes,
+    $failures
+);
+
+// 21. GET /api/notices/{id}/gate-status on the notice created in case 18 returns 200 and data carries gate_status
+$resNoticeGate = dispatchRequest($app, 'GET', "/api/notices/{$createdNoticeId}/gate-status");
+assertTest(
+    $resNoticeGate['status'] === 200
+    && (int) ($resNoticeGate['body']['data']['notice_id'] ?? 0) === $createdNoticeId
+    && in_array($resNoticeGate['body']['data']['gate_status'] ?? '', ['green', 'amber', 'red'], true)
+    && array_key_exists('is_cleared', $resNoticeGate['body']['data'])
+    && array_key_exists('error', $resNoticeGate['body'])
+    && $resNoticeGate['body']['error'] === null,
+    "21. GET /api/notices/{id}/gate-status returns 200 and data carries gate_status",
     $passes,
     $failures
 );

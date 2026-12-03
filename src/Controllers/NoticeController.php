@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Auth;
 use App\Models\Notice;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -15,7 +14,7 @@ use Throwable;
  * Handles Notice-of-Entry operations, 24-hour rule calculations,
  * state progression, and legal gate checks.
  */
-class NoticeController
+class NoticeController extends BaseController
 {
     /**
      * GET /api/notices
@@ -26,9 +25,9 @@ class NoticeController
         $params = $request->getQueryParams();
         try {
             $notices = Notice::findAll($params);
-            return Auth::jsonSuccess($notices);
+            return $this->respond($notices);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', 'Failed to fetch notices: ' . $e->getMessage(), 500);
+            return $this->fail('server_error', 'Failed to fetch notices: ' . $e->getMessage(), 500);
         }
     }
 
@@ -39,18 +38,17 @@ class NoticeController
     public function create(Request $request, Response $response): Response
     {
         $body = (array) ($request->getParsedBody() ?? []);
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
 
         if (empty($body['entry_start'])) {
-            return Auth::jsonError('validation_error', 'entry_start is required to compute the 24-hour legal serve-by deadline', 400);
+            return $this->fail('validation_error', 'entry_start is required to compute the 24-hour legal serve-by deadline', 400);
         }
 
         try {
             $notice = Notice::create($body, $userId);
-            return Auth::jsonSuccess($notice, 201);
+            return $this->respond($notice, 201);
         } catch (Throwable $e) {
-            return Auth::jsonError('create_failed', 'Failed to create notice: ' . $e->getMessage(), 500);
+            return $this->fail('create_failed', 'Failed to create notice: ' . $e->getMessage(), 500);
         }
     }
 
@@ -62,17 +60,17 @@ class NoticeController
     {
         $id = $args['id'] ?? null;
         if (!$id) {
-            return Auth::jsonError('bad_request', 'Missing notice ID', 400);
+            return $this->fail('bad_request', 'Missing notice ID', 400);
         }
 
         try {
             $notice = Notice::findById($id);
             if ($notice === null) {
-                return Auth::jsonError('not_found', "Notice #{$id} not found", 404);
+                return $this->fail('not_found', "Notice #{$id} not found", 404);
             }
-            return Auth::jsonSuccess($notice);
+            return $this->respond($notice);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', 'Error fetching notice: ' . $e->getMessage(), 500);
+            return $this->fail('server_error', 'Error fetching notice: ' . $e->getMessage(), 500);
         }
     }
 
@@ -85,20 +83,19 @@ class NoticeController
     {
         $id = $args['id'] ?? null;
         if (!$id) {
-            return Auth::jsonError('bad_request', 'Missing notice ID', 400);
+            return $this->fail('bad_request', 'Missing notice ID', 400);
         }
 
         $body = (array) ($request->getParsedBody() ?? []);
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
         $reason = isset($body['reason']) ? trim((string) $body['reason']) : null;
         unset($body['reason']);
 
         try {
             $updated = Notice::update($id, $body, $userId, $reason);
-            return Auth::jsonSuccess($updated);
+            return $this->respond($updated);
         } catch (Throwable $e) {
-            return Auth::jsonError('update_failed', 'Failed to update notice: ' . $e->getMessage(), 400);
+            return $this->fail('update_failed', 'Failed to update notice: ' . $e->getMessage(), 400);
         }
     }
 
@@ -110,17 +107,17 @@ class NoticeController
     {
         $id = $args['id'] ?? null;
         if (!$id) {
-            return Auth::jsonError('bad_request', 'Missing notice ID', 400);
+            return $this->fail('bad_request', 'Missing notice ID', 400);
         }
 
         try {
             $notice = Notice::findById($id);
             if ($notice === null) {
-                return Auth::jsonError('not_found', "Notice #{$id} not found", 404);
+                return $this->fail('not_found', "Notice #{$id} not found", 404);
             }
 
             $gate = Notice::calculateGateStatus($notice);
-            return Auth::jsonSuccess([
+            return $this->respond([
                 'notice_id' => (int) $id,
                 'status' => $notice['status'],
                 'entry_start' => $notice['entry_start'],
@@ -131,7 +128,7 @@ class NoticeController
                 'reason' => $gate['reason'],
             ]);
         } catch (Throwable $e) {
-            return Auth::jsonError('server_error', 'Failed to evaluate gate status: ' . $e->getMessage(), 500);
+            return $this->fail('server_error', 'Failed to evaluate gate status: ' . $e->getMessage(), 500);
         }
     }
 }
