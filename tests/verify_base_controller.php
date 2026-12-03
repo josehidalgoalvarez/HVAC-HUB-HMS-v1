@@ -7,6 +7,7 @@ require __DIR__ . '/../vendor/autoload.php';
 use App\Config;
 use App\Controllers\BuyListController;
 use App\Controllers\IntakeController;
+use App\Controllers\WatchController;
 use App\Db;
 use Slim\Factory\AppFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
@@ -57,6 +58,10 @@ $app->get('/api/buy-list/manual', [BuyListController::class, 'listManual']);
 $app->post('/api/buy-list/manual', [BuyListController::class, 'createManual']);
 $app->delete('/api/buy-list/manual/{id}', [BuyListController::class, 'deleteManual']);
 $app->post('/api/intake', [IntakeController::class, 'intake']);
+$app->get('/api/watches', [WatchController::class, 'index']);
+$app->get('/api/watches/{id}', [WatchController::class, 'show']);
+$app->post('/api/watches', [WatchController::class, 'create']);
+$app->patch('/api/watches/{id}', [WatchController::class, 'update']);
 
 function dispatchRequest($app, string $method, string $path, ?array $body = null): array
 {
@@ -177,6 +182,64 @@ assertTest(
     && $resIntakeEmpty['body']['data'] === null
     && ($resIntakeEmpty['body']['error']['code'] ?? null) === 'validation_error',
     "7. POST /api/intake with an empty body returns 400 with error.code = 'validation_error'",
+    $passes,
+    $failures
+);
+
+// 8. GET /api/watches returns 200 with envelope {data: [...], error: null}
+$resWatches = dispatchRequest($app, 'GET', '/api/watches');
+assertTest(
+    $resWatches['status'] === 200
+    && is_array($resWatches['body'])
+    && array_key_exists('data', $resWatches['body'])
+    && is_array($resWatches['body']['data'])
+    && array_key_exists('error', $resWatches['body'])
+    && $resWatches['body']['error'] === null,
+    "8. GET /api/watches returns 200 with envelope {data: [...], error: null}",
+    $passes,
+    $failures
+);
+
+// 9. POST /api/watches with a valid body (watch_type set) returns 201 and the created watch in data
+$resWatchCreate = dispatchRequest($app, 'POST', '/api/watches', [
+    'watch_type' => 'reply_waiting',
+    'title' => 'Waiting for PM approval on 229-104',
+]);
+$createdWatchId = (int) ($resWatchCreate['body']['data']['id'] ?? 0);
+assertTest(
+    $resWatchCreate['status'] === 201
+    && $createdWatchId > 0
+    && ($resWatchCreate['body']['data']['watch_type'] ?? null) === 'reply_waiting'
+    && array_key_exists('error', $resWatchCreate['body'])
+    && $resWatchCreate['body']['error'] === null,
+    "9. POST /api/watches with a valid body (watch_type set) returns 201 and the created watch in data",
+    $passes,
+    $failures
+);
+
+// 10. PATCH /api/watches/{id} with action = acknowledge on the watch created in case 9 returns 200 and updated watch in data
+$resWatchAck = dispatchRequest($app, 'PATCH', "/api/watches/{$createdWatchId}", [
+    'action' => 'acknowledge',
+]);
+assertTest(
+    $resWatchAck['status'] === 200
+    && (int) ($resWatchAck['body']['data']['id'] ?? 0) === $createdWatchId
+    && ($resWatchAck['body']['data']['state'] ?? null) === 'acknowledged'
+    && array_key_exists('error', $resWatchAck['body'])
+    && $resWatchAck['body']['error'] === null,
+    "10. PATCH /api/watches/{id} with action = acknowledge returns 200 and updated watch in data",
+    $passes,
+    $failures
+);
+
+// 11. GET /api/watches/999999 returns 404 with error.code = 'not_found'
+$resWatchMissing = dispatchRequest($app, 'GET', '/api/watches/999999');
+assertTest(
+    $resWatchMissing['status'] === 404
+    && array_key_exists('data', $resWatchMissing['body'])
+    && $resWatchMissing['body']['data'] === null
+    && ($resWatchMissing['body']['error']['code'] ?? null) === 'not_found',
+    "11. GET /api/watches/999999 returns 404 with error.code = 'not_found'",
     $passes,
     $failures
 );

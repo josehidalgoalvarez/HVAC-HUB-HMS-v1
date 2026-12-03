@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Auth;
 use App\Models\Watch;
 use App\Services\WatchEngine;
 use DateTimeImmutable;
@@ -16,7 +15,7 @@ use Throwable;
  * WatchController
  * Manages proactive risk watches, evaluations, digest generation, and snooze/acknowledge actions.
  */
-class WatchController
+class WatchController extends BaseController
 {
     /**
      * GET /api/watches
@@ -45,7 +44,7 @@ class WatchController
         }
 
         $watches = Watch::findAll($filters);
-        return Auth::jsonSuccess($watches);
+        return $this->respond($watches);
     }
 
     /**
@@ -57,10 +56,10 @@ class WatchController
         $watch = Watch::findById($id);
 
         if ($watch === null) {
-            return Auth::jsonError('not_found', "Watch #{$id} not found", 404);
+            return $this->fail('not_found', "Watch #{$id} not found", 404);
         }
 
-        return Auth::jsonSuccess($watch);
+        return $this->respond($watch);
     }
 
     /**
@@ -69,21 +68,21 @@ class WatchController
     public function create(Request $request, Response $response): Response
     {
         $body = $request->getParsedBody() ?? [];
-        $user = $request->getAttribute('user');
+        $userId = $this->userId($request);
 
         if (empty($body['watch_type'])) {
-            return Auth::jsonError('invalid_data', 'watch_type is required', 400);
+            return $this->fail('invalid_data', 'watch_type is required', 400);
         }
 
-        if (!empty($user['id']) && empty($body['user_id'])) {
-            $body['user_id'] = (int) $user['id'];
+        if (!empty($userId) && empty($body['user_id'])) {
+            $body['user_id'] = $userId;
         }
 
         try {
             $created = Watch::create($body);
-            return Auth::jsonSuccess($created, 201);
+            return $this->respond($created, 201);
         } catch (Throwable $e) {
-            return Auth::jsonError('create_failed', $e->getMessage(), 400);
+            return $this->fail('create_failed', $e->getMessage(), 400);
         }
     }
 
@@ -95,8 +94,7 @@ class WatchController
     {
         $id = (int) ($args['id'] ?? 0);
         $body = $request->getParsedBody() ?? [];
-        $user = $request->getAttribute('user');
-        $userId = $user['id'] ?? null;
+        $userId = $this->userId($request);
 
         $action = $body['action'] ?? null;
 
@@ -108,30 +106,30 @@ class WatchController
                     $refTime = new DateTimeImmutable((string) $body['simulated_time']);
                 }
                 $updated = Watch::snooze($id, $duration, $userId ? (int) $userId : null, $refTime);
-                return Auth::jsonSuccess($updated);
+                return $this->respond($updated);
             }
 
             if ($action === 'acknowledge') {
                 $updated = Watch::acknowledge($id, $userId ? (int) $userId : null);
-                return Auth::jsonSuccess($updated);
+                return $this->respond($updated);
             }
 
             if ($action === 'resolve') {
                 $updated = Watch::resolve($id, $userId ? (int) $userId : null);
-                return Auth::jsonSuccess($updated);
+                return $this->respond($updated);
             }
 
             if ($action === 'reactivate') {
                 $updated = Watch::reactivate($id, $userId ? (int) $userId : null);
-                return Auth::jsonSuccess($updated);
+                return $this->respond($updated);
             }
 
             // General field update
             $reason = $body['reason'] ?? null;
             $updated = Watch::update($id, $body, $userId ? (int) $userId : null, $reason);
-            return Auth::jsonSuccess($updated);
+            return $this->respond($updated);
         } catch (Throwable $e) {
-            return Auth::jsonError('update_failed', $e->getMessage(), 400);
+            return $this->fail('update_failed', $e->getMessage(), 400);
         }
     }
 
@@ -144,10 +142,10 @@ class WatchController
         $deleted = Watch::delete($id);
 
         if (!$deleted) {
-            return Auth::jsonError('not_found', "Watch #{$id} not found", 404);
+            return $this->fail('not_found', "Watch #{$id} not found", 404);
         }
 
-        return Auth::jsonSuccess(['deleted' => true, 'id' => $id]);
+        return $this->respond(['deleted' => true, 'id' => $id]);
     }
 
     /**
@@ -163,7 +161,7 @@ class WatchController
             try {
                 $simulatedTime = new DateTimeImmutable((string) $body['simulated_time']);
             } catch (Throwable) {
-                return Auth::jsonError('invalid_time', 'Invalid simulated_time format', 400);
+                return $this->fail('invalid_time', 'Invalid simulated_time format', 400);
             }
         }
 
@@ -177,9 +175,9 @@ class WatchController
 
         try {
             $result = WatchEngine::evaluateAll($simulatedTime, $options);
-            return Auth::jsonSuccess($result);
+            return $this->respond($result);
         } catch (Throwable $e) {
-            return Auth::jsonError('evaluation_failed', $e->getMessage(), 500);
+            return $this->fail('evaluation_failed', $e->getMessage(), 500);
         }
     }
 
@@ -207,6 +205,6 @@ class WatchController
         }
 
         $digest = Watch::getDigest($currentTime, $options);
-        return Auth::jsonSuccess($digest);
+        return $this->respond($digest);
     }
 }
