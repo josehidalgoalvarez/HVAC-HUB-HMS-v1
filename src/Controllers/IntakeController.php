@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Auth;
 use App\Config;
 use App\Models\Ticket;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -17,7 +16,7 @@ use Throwable;
  * IntakeController
  * Handles rapid ticket intake: screenshot photo + verbatim text + verified scope text.
  */
-class IntakeController
+class IntakeController extends BaseController
 {
     /**
      * POST /api/intake
@@ -27,8 +26,7 @@ class IntakeController
     {
         $body = (array) ($request->getParsedBody() ?? []);
         $files = $request->getUploadedFiles();
-        $user = $request->getAttribute('user');
-        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $userId = $this->userId($request);
 
         $photoUrl = !empty($body['photo_url']) ? trim((string) $body['photo_url']) : null;
 
@@ -38,7 +36,7 @@ class IntakeController
             try {
                 $photoUrl = $this->saveUploadedScreenshot($photoFile);
             } catch (Throwable $e) {
-                return Auth::jsonError('upload_error', 'Failed to save screenshot photo: ' . $e->getMessage(), 400);
+                return $this->fail('upload_error', 'Failed to save screenshot photo: ' . $e->getMessage(), 400);
             }
         }
 
@@ -70,7 +68,7 @@ class IntakeController
 
         // Require at least one piece of context: verbatim text, verified scope, or photo
         if (empty($verbatimText) && empty($verifiedScope) && empty($photoUrl) && empty($body['title'])) {
-            return Auth::jsonError('validation_error', 'At least verbatim text, verified scope, or a photo is required for intake', 400);
+            return $this->fail('validation_error', 'At least verbatim text, verified scope, or a photo is required for intake', 400);
         }
 
         // Title generation
@@ -108,9 +106,9 @@ class IntakeController
 
         try {
             $created = Ticket::create($ticketData, $userId);
-            return Auth::jsonSuccess($created, 201);
+            return $this->respond($created, 201);
         } catch (Throwable $e) {
-            return Auth::jsonError('intake_failed', 'Failed to save intaked ticket: ' . $e->getMessage(), 500);
+            return $this->fail('intake_failed', 'Failed to save intaked ticket: ' . $e->getMessage(), 500);
         }
     }
 

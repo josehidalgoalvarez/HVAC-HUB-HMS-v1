@@ -6,6 +6,7 @@ require __DIR__ . '/../vendor/autoload.php';
 
 use App\Config;
 use App\Controllers\BuyListController;
+use App\Controllers\IntakeController;
 use App\Db;
 use Slim\Factory\AppFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
@@ -44,12 +45,18 @@ $pdo->exec(
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )"
 );
+try {
+    $pdo->exec('ALTER TABLE building ADD COLUMN aliases TEXT DEFAULT NULL');
+} catch (\Throwable) {
+    // Column already exists
+}
 
 $app = AppFactory::create();
 $app->addBodyParsingMiddleware();
 $app->get('/api/buy-list/manual', [BuyListController::class, 'listManual']);
 $app->post('/api/buy-list/manual', [BuyListController::class, 'createManual']);
 $app->delete('/api/buy-list/manual/{id}', [BuyListController::class, 'deleteManual']);
+$app->post('/api/intake', [IntakeController::class, 'intake']);
 
 function dispatchRequest($app, string $method, string $path, ?array $body = null): array
 {
@@ -141,6 +148,35 @@ assertTest(
     && array_key_exists('error', $resDelete['body'])
     && $resDelete['body']['error'] === null,
     "5. DELETE /api/buy-list/manual/{id} on existing item returns 200 with data.deleted = true and same id",
+    $passes,
+    $failures
+);
+
+// 6. POST /api/intake with a valid body (verbatim_text set, no photo) returns 201 and created ticket in data
+$resIntakeValid = dispatchRequest($app, 'POST', '/api/intake', [
+    'verbatim_text' => 'Unit 101 no heat reported by tenant',
+]);
+assertTest(
+    $resIntakeValid['status'] === 201
+    && isset($resIntakeValid['body']['data']['id'])
+    && (int) $resIntakeValid['body']['data']['id'] > 0
+    && is_string($resIntakeValid['body']['data']['title'] ?? null)
+    && trim((string) $resIntakeValid['body']['data']['title']) !== ''
+    && array_key_exists('error', $resIntakeValid['body'])
+    && $resIntakeValid['body']['error'] === null,
+    "6. POST /api/intake with a valid body (verbatim_text set, no photo) returns 201 and created ticket in data",
+    $passes,
+    $failures
+);
+
+// 7. POST /api/intake with an empty body returns 400 with error.code = 'validation_error'
+$resIntakeEmpty = dispatchRequest($app, 'POST', '/api/intake', []);
+assertTest(
+    $resIntakeEmpty['status'] === 400
+    && array_key_exists('data', $resIntakeEmpty['body'])
+    && $resIntakeEmpty['body']['data'] === null
+    && ($resIntakeEmpty['body']['error']['code'] ?? null) === 'validation_error',
+    "7. POST /api/intake with an empty body returns 400 with error.code = 'validation_error'",
     $passes,
     $failures
 );
