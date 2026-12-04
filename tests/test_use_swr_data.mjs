@@ -9,6 +9,7 @@ const propDetailViewPath = path.resolve('components/properties/PropertyDetailVie
 const appliancePartsPath = path.resolve('components/appliances/detail/components/AppliancePartsSection.tsx');
 const watchesViewPath = path.resolve('components/watches/WatchesView.tsx');
 const shoppingListPath = path.resolve('components/parts/ShoppingListSection.tsx');
+const insightsViewPath = path.resolve('components/insights/InsightsView.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -378,11 +379,82 @@ check('38. clearAll uses hook setData(null), handleGenerate keeps empty guard vi
   );
 });
 
-check('39. useSWRData< consumers across components/ number 7 while direct apiClient. files stay 38', () => {
+check('39. useSWRData< consumers across components/ at least 7 while direct apiClient. files stay 38', () => {
   const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
   const files = roots.flatMap((r) => collectFiles(r));
   const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
-  assert.equal(swrConsumers.length, 7, `Expected 7 useSWRData< consumers, found ${swrConsumers.length}`);
+  assert.ok(swrConsumers.length >= 7, `Expected at least 7 useSWRData< consumers, found ${swrConsumers.length}`);
+  const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
+  assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
+});
+
+const insightsSrc = fs.readFileSync(insightsViewPath, 'utf8');
+
+check("40. InsightsView.tsx calls useSWRData<InsightSet>('insights', fetchInsights)", () => {
+  assert.ok(
+    /useSWRData<InsightSet>\(\s*'insights'\s*,\s*fetchInsights\s*\)/.test(insightsSrc),
+    "Expected useSWRData<InsightSet>('insights', fetchInsights)"
+  );
+});
+
+check('41. fetchInsights useCallback runs composite Promise.all + per-ticket getTicketVisits + returns computeInsights once each', () => {
+  for (const fn of ['getTickets', 'getWatches', 'getTicketVisits']) {
+    const matches = insightsSrc.match(new RegExp(`apiClient\\.${fn}\\b`, 'g')) || [];
+    assert.equal(matches.length, 1, `Expected 1 apiClient.${fn}, found ${matches.length}`);
+  }
+  assert.ok(
+    /const\s+fetchInsights\s*=\s*useCallback\(\s*async\s*\(\)\s*=>\s*\{[\s\S]*?Promise\.all\(\[\s*apiClient\.getTickets\(\)\s*,\s*apiClient\.getWatches\(\{\s*watch_type:\s*'part_wait'\s*\}\)\.catch\(\(\):\s*WatchRecord\[\]\s*=>\s*\[\]\)/.test(insightsSrc),
+    'fetchInsights must be a useCallback running Promise.all([apiClient.getTickets(), apiClient.getWatches({ watch_type: \'part_wait\' }).catch(...)])'
+  );
+  assert.ok(
+    /tickets\.map\(\(t\)\s*=>[\s\S]*?apiClient\s*\.?\s*getTicketVisits\(t\.id\)[\s\S]*?\.catch\(\(\)\s*=>\s*\(\{\s*id:\s*String\(t\.id\),\s*visits:\s*\[\]\s*as\s*TicketVisit\[\],\s*ok:\s*false\s*\}\)\)/.test(insightsSrc),
+    'fetchInsights must map per-ticket apiClient.getTicketVisits(t.id) with { visits: [], ok: false } catch'
+  );
+  assert.ok(
+    /return\s+computeInsights\(\{\s*tickets,\s*visitsByTicket,\s*visitHistoryMissingFor:\s*missing,\s*partWaitWatches:\s*watches,\s*now:\s*Date\.now\(\)\s*,?\s*\}\)/.test(insightsSrc),
+    'fetchInsights must return computeInsights({ tickets, visitsByTicket, visitHistoryMissingFor: missing, partWaitWatches: watches, now: Date.now() })'
+  );
+});
+
+check('42. InsightsView.tsx has zero useEffect(, zero appCache, zero hvachome:refresh, zero load( calls, and Retry uses refreshInsights', () => {
+  assert.equal((insightsSrc.match(/\buseEffect\s*\(/g) || []).length, 0, 'Expected 0 useEffect( calls');
+  assert.equal((insightsSrc.match(/\bappCache\b/g) || []).length, 0, 'Expected 0 appCache references');
+  assert.ok(!insightsSrc.includes("window.addEventListener('hvachome:refresh'"), 'Manual hvachome:refresh listener must not be present');
+  assert.equal((insightsSrc.match(/\bload\s*\(/g) || []).length, 0, 'Expected 0 load( references');
+  assert.ok(/onClick=\{refreshInsights\}/.test(insightsSrc), 'Retry button must call onClick={refreshInsights}');
+});
+
+check('43. InsightsView.tsx preserves loading line, role="alert" error banner with refreshInsights, and VERIFY_LINE', () => {
+  assert.ok(
+    insightsSrc.includes('{loading && !data && <EmptyLine text="Computing patterns from ticket history..." />}'),
+    'Loading EmptyLine must be preserved verbatim'
+  );
+  assert.ok(
+    /role="alert"[\s\S]*?Could not load ticket history:\s*\{error\}[\s\S]*?onClick=\{refreshInsights\}/.test(insightsSrc),
+    'Error banner must preserve role="alert", Could not load ticket history: {error}, and Retry onClick={refreshInsights}'
+  );
+  assert.ok(
+    insightsSrc.includes("const VERIFY_LINE = 'Computed from ticket history — verify before acting.';"),
+    'VERIFY_LINE must remain unchanged'
+  );
+});
+
+check('44. InsightsView.tsx drops data/loading/error useState (keeps expandedKey) and destructures all 4 fields from useSWRData', () => {
+  assert.ok(!/useState<InsightSet\s*\|\s*null>/.test(insightsSrc), 'data useState must be removed');
+  assert.ok(!/const\s+\[loading,\s*setLoading\]\s*=\s*useState/.test(insightsSrc), 'loading useState must be removed');
+  assert.ok(!/const\s+\[error,\s*setError\]\s*=\s*useState/.test(insightsSrc), 'error useState must be removed');
+  assert.ok(/const\s+\[expandedKey,\s*setExpandedKey\]\s*=\s*useState<string\s*\|\s*null>\(null\)/.test(insightsSrc), 'expandedKey useState must stay');
+  assert.ok(
+    /const\s+\{\s*data,\s*isLoading:\s*loading,\s*error,\s*refresh:\s*refreshInsights\s*,?\s*\}\s*=\s*useSWRData<InsightSet>\(\s*'insights'\s*,\s*fetchInsights\s*\)/.test(insightsSrc),
+    'Must destructure data, isLoading: loading, error, refresh: refreshInsights from useSWRData'
+  );
+});
+
+check('45. useSWRData< consumers across components/ number 8 while direct apiClient. files stay 38', () => {
+  const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
+  const files = roots.flatMap((r) => collectFiles(r));
+  const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
+  assert.equal(swrConsumers.length, 8, `Expected 8 useSWRData< consumers, found ${swrConsumers.length}`);
   const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
   assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
 });

@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { apiClient } from '../../src/api/client';
+import { useSWRData } from '../../src/offline/useSWRData';
 import type { TicketVisit, WatchRecord } from '../../types/domain';
 import {
   computeInsights,
@@ -74,52 +75,36 @@ const EmptyLine: React.FC<{ text: string }> = ({ text }) => (
 );
 
 export const InsightsView: React.FC<InsightsViewProps> = ({ onBack }) => {
-  const [data, setData] = useState<InsightSet | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
-  const load = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [tickets, watches] = await Promise.all([
-        apiClient.getTickets(),
-        apiClient.getWatches({ watch_type: 'part_wait' }).catch((): WatchRecord[] => []),
-      ]);
-      const visitResults = await Promise.all(
-        tickets.map((t) =>
-          apiClient
-            .getTicketVisits(t.id)
-            .then((v: TicketVisit[]) => ({ id: String(t.id), visits: v, ok: true }))
-            .catch(() => ({ id: String(t.id), visits: [] as TicketVisit[], ok: false }))
-        )
-      );
-      const visitsByTicket: Record<string, TicketVisit[]> = {};
-      let missing = 0;
-      for (const r of visitResults) {
-        visitsByTicket[r.id] = r.visits;
-        if (!r.ok) missing++;
-      }
-      setData(
-        computeInsights({
-          tickets,
-          visitsByTicket,
-          visitHistoryMissingFor: missing,
-          partWaitWatches: watches,
-          now: Date.now(),
-        })
-      );
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to load ticket history');
-    } finally {
-      setLoading(false);
+  const fetchInsights = useCallback(async () => {
+    const [tickets, watches] = await Promise.all([
+      apiClient.getTickets(),
+      apiClient.getWatches({ watch_type: 'part_wait' }).catch((): WatchRecord[] => []),
+    ]);
+    const visitResults = await Promise.all(
+      tickets.map((t) =>
+        apiClient.getTicketVisits(t.id)
+          .then((v: TicketVisit[]) => ({ id: String(t.id), visits: v, ok: true }))
+          .catch(() => ({ id: String(t.id), visits: [] as TicketVisit[], ok: false }))
+      )
+    );
+    const visitsByTicket: Record<string, TicketVisit[]> = {};
+    let missing = 0;
+    for (const r of visitResults) {
+      visitsByTicket[r.id] = r.visits;
+      if (!r.ok) missing++;
     }
-  };
-
-  useEffect(() => {
-    load();
+    return computeInsights({
+      tickets,
+      visitsByTicket,
+      visitHistoryMissingFor: missing,
+      partWaitWatches: watches,
+      now: Date.now(),
+    });
   }, []);
+
+  const { data, isLoading: loading, error, refresh: refreshInsights } = useSWRData<InsightSet>('insights', fetchInsights);
 
   const toggle = (key: string) => setExpandedKey((cur) => (cur === key ? null : key));
 
@@ -162,7 +147,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ onBack }) => {
         <div role="alert" className="flex items-start gap-2 p-3 rounded-2xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
           <span className="material-symbols-outlined text-base" aria-hidden="true">error</span>
           <span className="flex-1 min-w-0">Could not load ticket history: {error}</span>
-          <button type="button" onClick={load} className="min-h-[44px] px-3 font-bold text-primary">Retry</button>
+          <button type="button" onClick={refreshInsights} className="min-h-[44px] px-3 font-bold text-primary">Retry</button>
         </div>
       )}
 
