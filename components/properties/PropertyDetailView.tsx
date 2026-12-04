@@ -1,10 +1,11 @@
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import { useData } from '../../hooks/useData';
 import { compressAndUploadImage } from '../../utils/imageUtils';
 import { Modal } from '../ui/Modal';
 import Button from '../ui/Button';
 import { apiClient } from '../../src/api/client';
+import { useSWRData } from '../../src/offline/useSWRData';
 import type { Stockpile } from '../../types/domain';
 import { McKayStorageMenuView } from '../parts/McKayStorageMenuView';
 import { normalizeMatchString, resolveBuildingStockpile } from '../../utils/stockpileMatching';
@@ -43,7 +44,9 @@ const PropertyDetailView: React.FC<PropertyDetailViewProps> = ({
   const [isEditingImage, setIsEditingImage] = useState(false);
   const [newImageUrl, setNewImageUrl] = useState(property?.imageUrl || '');
   const [isProcessing, setIsProcessing] = useState(false);
-  const [stockpilesList, setStockpilesList] = useState<Stockpile[]>([]);
+  const fetchStockpiles = useCallback(() => apiClient.getStockpiles(), []);
+  const { data: cachedStockpiles } = useSWRData<Stockpile[]>('stockpiles', fetchStockpiles);
+  const stockpilesList = cachedStockpiles ?? [];
   const [showMcKayMenu, setShowMcKayMenu] = useState(false);
   const [isMoveSheetOpen, setIsMoveSheetOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -53,14 +56,6 @@ const PropertyDetailView: React.FC<PropertyDetailViewProps> = ({
     return pId === 'prop-princess-563' || pId === 'prop-princess-565' || pId === 'prop-princess-567' ||
       pId === '59' || pId === '60' || pId === '61' || property?.name?.includes('Princess');
   }, [property]);
-
-  React.useEffect(() => {
-    apiClient.getStockpiles()
-      .then(res => {
-        if (Array.isArray(res)) setStockpilesList(res);
-      })
-      .catch(() => {});
-  }, []);
 
   const resolution = React.useMemo(() => {
     return resolveBuildingStockpile(property, stockpilesList);

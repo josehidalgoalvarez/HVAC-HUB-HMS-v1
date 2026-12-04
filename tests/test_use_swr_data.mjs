@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 const sopViewPath = path.resolve('components/sops/SOPListView.tsx');
 const ticketViewPath = path.resolve('components/tickets/TicketListView.tsx');
 const sopRunsViewPath = path.resolve('components/tickets/detail/TicketSopRunsSection.tsx');
+const propDetailViewPath = path.resolve('components/properties/PropertyDetailView.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -38,6 +39,7 @@ console.log('--- useSWRData Adoption Tests ---');
 const sopSrc = fs.readFileSync(sopViewPath, 'utf8');
 const ticketSrc = fs.readFileSync(ticketViewPath, 'utf8');
 const sopRunsSrc = fs.readFileSync(sopRunsViewPath, 'utf8');
+const propDetailSrc = fs.readFileSync(propDetailViewPath, 'utf8');
 
 check('1. SOPListView.tsx imports useSWRData from src/offline/useSWRData', () => {
   assert.ok(
@@ -91,7 +93,7 @@ check('7. SOPListView.tsx preserves useFilteredList import and zero hand-rolled 
   assert.equal(handRolled.length, 0, `Expected 0 toLowerCase().includes( calls, found ${handRolled.length}`);
 });
 
-check('8. useSWRData adoption count across components/ is 2 (TicketListView + SOPListView) while direct apiClient. count stays 38 (fetchers still call apiClient)', () => {
+check('8. useSWRData adoption count across components/ is at least 2 (TicketListView + SOPListView) while direct apiClient. count stays 38 (fetchers still call apiClient)', () => {
   const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
   const files = roots.flatMap((r) => collectFiles(r));
   const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
@@ -148,7 +150,45 @@ check('15. useSWRData< consumers across components/ number 3 while direct apiCli
   const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
   const files = roots.flatMap((r) => collectFiles(r));
   const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
-  assert.equal(swrConsumers.length, 3, `Expected 3 useSWRData< consumers, found ${swrConsumers.length}`);
+  assert.ok(swrConsumers.length >= 3, `Expected at least 3 useSWRData< consumers, found ${swrConsumers.length}`);
+  const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
+  assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
+});
+
+check('16. PropertyDetailView.tsx imports useSWRData from src/offline/useSWRData', () => {
+  assert.ok(
+    /import\s*\{[^}]*\buseSWRData\b[^}]*\}\s*from\s*['"][^'"]*src\/offline\/useSWRData['"]/.test(propDetailSrc),
+    'Missing useSWRData import from src/offline/useSWRData'
+  );
+});
+
+check("17. PropertyDetailView.tsx calls useSWRData<Stockpile[]> with shared key 'stockpiles' and NO initialData", () => {
+  assert.ok(
+    /useSWRData<Stockpile\[\]>\(\s*'stockpiles'\s*,\s*\w+\s*\)/.test(propDetailSrc),
+    "Expected useSWRData<Stockpile[]>('stockpiles', fetcher) with no initialData"
+  );
+  assert.ok(!/useSWRData<Stockpile\[\]>[\s\S]*?initialData/.test(propDetailSrc), 'PropertyDetailView must not pass initialData');
+});
+
+check('18. apiClient.getStockpiles appears exactly once in PropertyDetailView.tsx inside a useCallback fetcher', () => {
+  const matches = propDetailSrc.match(/apiClient\.getStockpiles/g) || [];
+  assert.equal(matches.length, 1, `Expected 1 apiClient.getStockpiles, found ${matches.length}`);
+  assert.ok(
+    /useCallback\s*\([\s\S]*?apiClient\.getStockpiles\(\)/.test(propDetailSrc),
+    'apiClient.getStockpiles() must be inside a useCallback fetcher'
+  );
+});
+
+check('19. PropertyDetailView.tsx has zero useEffect( occurrences (including React.useEffect)', () => {
+  const matches = propDetailSrc.match(/\buseEffect\s*\(/g) || [];
+  assert.equal(matches.length, 0, `Expected 0 useEffect( occurrences, found ${matches.length}`);
+});
+
+check('20. useSWRData< consumers across components/ number 4 while direct apiClient. files stay 38', () => {
+  const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
+  const files = roots.flatMap((r) => collectFiles(r));
+  const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
+  assert.equal(swrConsumers.length, 4, `Expected 4 useSWRData< consumers, found ${swrConsumers.length}`);
   const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
   assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
 });
