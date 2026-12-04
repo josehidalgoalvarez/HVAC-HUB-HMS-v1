@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import { apiClient } from '../../src/api/client';
-import { appCache } from '../../src/offline/cache';
+import { useSWRData } from '../../src/offline/useSWRData';
 import { PullToRefresh } from '../common/PullToRefresh';
 import { SEED_SOPS } from '../../sop_constants';
 import { useFilteredList } from '../../hooks/useFilteredList';
@@ -13,32 +13,20 @@ interface SOPListViewProps {
 }
 
 export const SOPListView: React.FC<SOPListViewProps> = ({ onBack, onStartRun, onOpenFieldNotes }) => {
-  const [sops, setSops] = useState<SOP[]>(SEED_SOPS);
-  const [loading, setLoading] = useState(false);
+  const fetchSops = useCallback(async () => {
+    const res = await apiClient.getSops();
+    return res && res.length > 0 ? res : SEED_SOPS;
+  }, []);
+
+  const {
+    data: cachedSops,
+    isLoading: loading,
+    refresh: refreshSops,
+  } = useSWRData<SOP[]>('sops', fetchSops, { initialData: SEED_SOPS });
+
+  const sops = cachedSops ?? SEED_SOPS;
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [expandedSopId, setExpandedSopId] = useState<string | null>(null);
-
-  const loadSops = async () => {
-    try {
-      setLoading(true);
-      const res = await apiClient.getSops();
-      if (res && res.length > 0) {
-        setSops(res);
-        appCache.set('sops', res);
-      }
-    } catch {
-      const cached = await appCache.get<SOP[]>('sops');
-      if (cached && cached.length > 0) {
-        setSops(cached);
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadSops();
-  }, []);
 
   const categories = ['all', ...Array.from(new Set(sops.map((s) => s.category)))];
 
@@ -52,7 +40,7 @@ export const SOPListView: React.FC<SOPListViewProps> = ({ onBack, onStartRun, on
   });
 
   return (
-    <PullToRefresh onRefresh={loadSops}>
+    <PullToRefresh onRefresh={refreshSops}>
       <div className="max-w-3xl mx-auto p-4 space-y-4 pb-28">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 flex-wrap">
