@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { apiClient } from '../../src/api/client';
+import { useSWRData } from '../../src/offline/useSWRData';
 import Button from '../ui/Button';
 import { EmptyState } from '../common/EmptyState';
 import { LoadingState } from '../common/LoadingState';
@@ -11,34 +12,41 @@ interface ShoppingListSectionProps {
 }
 
 export const ShoppingListSection: React.FC<ShoppingListSectionProps> = ({ onOpenTicket }) => {
-  const [tickets, setTickets] = useState<Ticket[]>([]);
   const [selectedTicketIds, setSelectedTicketIds] = useState<number[]>([]);
-  const [shoppingList, setShoppingList] = useState<ShoppingListResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [loadingTickets, setLoadingTickets] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const didInit = useRef(false);
 
-  // Load open tickets
-  useEffect(() => {
-    const fetchOpenTickets = async () => {
-      try {
-        setLoadingTickets(true);
-        const allTickets = await apiClient.getTickets();
-        const openList = (allTickets || []).filter(t => t.status !== 'done' && t.status !== 'closed');
-        setTickets(openList);
+  const fetchOpenTickets = useCallback(
+    () => apiClient.getTickets().then(all => (all || []).filter(t => t.status !== 'done' && t.status !== 'closed')),
+    []
+  );
 
-        // Pre-select tickets that have switch or parts in title/description
-        const initialSelected = openList.map(t => Number(t.id));
-        setSelectedTicketIds(initialSelected.slice(0, 5));
-      } catch (err: any) {
-        console.warn('Could not fetch open tickets for shopping list:', err);
-      } finally {
-        setLoadingTickets(false);
-      }
-    };
+  const { data: cachedTickets, isLoading: loadingTickets } = useSWRData<Ticket[]>(
+    'tickets-open',
+    fetchOpenTickets,
+    {
+      onSuccess: (openList) => {
+        if (!didInit.current) {
+          didInit.current = true;
+          // Pre-select the first 5 open tickets
+          setSelectedTicketIds(openList.map(t => Number(t.id)).slice(0, 5));
+        }
+      },
+    }
+  );
+  const tickets = cachedTickets || [];
 
-    fetchOpenTickets();
-  }, []);
+  const fetchShoppingList = useCallback(() => {
+    if (selectedTicketIds.length === 0) return Promise.resolve(null);
+    return apiClient.buildShoppingList(selectedTicketIds);
+  }, [selectedTicketIds]);
+
+  const {
+    data: shoppingList,
+    setData: setShoppingList,
+    isLoading: loading,
+    error,
+    refresh: refreshList,
+  } = useSWRData<ShoppingListResponse | null>('shopping-list', fetchShoppingList);
 
   // Generate shopping list
   const handleGenerate = async (ticketIds: number[]) => {
@@ -47,16 +55,7 @@ export const ShoppingListSection: React.FC<ShoppingListSectionProps> = ({ onOpen
       return;
     }
 
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await apiClient.buildShoppingList(ticketIds);
-      setShoppingList(result);
-    } catch (err: any) {
-      setError(err.message || 'Failed to build shopping list');
-    } finally {
-      setLoading(false);
-    }
+    await refreshList();
   };
 
   useEffect(() => {

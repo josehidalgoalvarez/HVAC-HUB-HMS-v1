@@ -8,6 +8,7 @@ const sopRunsViewPath = path.resolve('components/tickets/detail/TicketSopRunsSec
 const propDetailViewPath = path.resolve('components/properties/PropertyDetailView.tsx');
 const appliancePartsPath = path.resolve('components/appliances/detail/components/AppliancePartsSection.tsx');
 const watchesViewPath = path.resolve('components/watches/WatchesView.tsx');
+const shoppingListPath = path.resolve('components/parts/ShoppingListSection.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -300,11 +301,88 @@ check('32. Writes stay and loader is gone: zero loadData refs, all 6 writes inta
   assert.ok(/<DigestSection[\s\S]*?onRefresh=\{refreshAll\}/.test(watchesSrc), 'DigestSection onRefresh must call refreshAll');
 });
 
-check('33. useSWRData< consumers across components/ number 6 while direct apiClient. files stay 38', () => {
+check('33. useSWRData< consumers across components/ at least 6 while direct apiClient. files stay 38', () => {
   const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
   const files = roots.flatMap((r) => collectFiles(r));
   const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
-  assert.equal(swrConsumers.length, 6, `Expected 6 useSWRData< consumers, found ${swrConsumers.length}`);
+  assert.ok(swrConsumers.length >= 6, `Expected at least 6 useSWRData< consumers, found ${swrConsumers.length}`);
+  const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
+  assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
+});
+
+const shoppingListSrc = fs.readFileSync(shoppingListPath, 'utf8');
+
+check("34. ShoppingListSection.tsx calls useSWRData<Ticket[]>('tickets-open', fetchOpenTickets) and useSWRData<ShoppingListResponse | null>('shopping-list', fetchShoppingList)", () => {
+  assert.ok(
+    /useSWRData<Ticket\[\]>\(\s*'tickets-open'\s*,\s*fetchOpenTickets\b/.test(shoppingListSrc),
+    "Expected useSWRData<Ticket[]>('tickets-open', fetchOpenTickets, ...)"
+  );
+  assert.ok(
+    /useSWRData<ShoppingListResponse\s*\|\s*null>\(\s*'shopping-list'\s*,\s*fetchShoppingList\s*\)/.test(shoppingListSrc),
+    "Expected useSWRData<ShoppingListResponse | null>('shopping-list', fetchShoppingList)"
+  );
+});
+
+check('35. fetchOpenTickets and fetchShoppingList useCallback fetchers wrap bare getTickets()+open filter and empty-guarded buildShoppingList once each', () => {
+  const getTicketsMatches = shoppingListSrc.match(/apiClient\.getTickets\b/g) || [];
+  const buildMatches = shoppingListSrc.match(/apiClient\.buildShoppingList\b/g) || [];
+  assert.equal(getTicketsMatches.length, 1, `Expected 1 apiClient.getTickets, found ${getTicketsMatches.length}`);
+  assert.equal(buildMatches.length, 1, `Expected 1 apiClient.buildShoppingList, found ${buildMatches.length}`);
+  assert.ok(
+    /const\s+fetchOpenTickets\s*=\s*useCallback\(\s*\(\)\s*=>\s*apiClient\.getTickets\(\)\.then\(all\s*=>\s*\(all\s*\|\|\s*\[\]\)\.filter\(t\s*=>\s*t\.status\s*!==\s*'done'\s*&&\s*t\.status\s*!==\s*'closed'\)\)\s*,\s*\[\]\s*\)/.test(shoppingListSrc),
+    'fetchOpenTickets must be a useCallback wrapping bare apiClient.getTickets() with open filter'
+  );
+  assert.ok(
+    /const\s+fetchShoppingList\s*=\s*useCallback\(\(\)\s*=>\s*\{[\s\S]*?if\s*\(\s*selectedTicketIds\.length\s*===\s*0\s*\)\s*return\s+Promise\.resolve\(null\);[\s\S]*?return\s+apiClient\.buildShoppingList\(selectedTicketIds\);[\s\S]*?\},\s*\[selectedTicketIds\]\)/.test(shoppingListSrc),
+    'fetchShoppingList must be a useCallback returning Promise.resolve(null) when selectedTicketIds.length === 0 and calling apiClient.buildShoppingList(selectedTicketIds) otherwise'
+  );
+});
+
+check('36. ShoppingListSection.tsx has exactly 1 useEffect( (selectedTicketIds trigger), zero appCache, zero hvachome:refresh, zero mount loader', () => {
+  const effects = shoppingListSrc.match(/\buseEffect\s*\(/g) || [];
+  assert.equal(effects.length, 1, `Expected 1 useEffect( call, found ${effects.length}`);
+  assert.equal((shoppingListSrc.match(/\bappCache\b/g) || []).length, 0, 'Expected 0 appCache references');
+  assert.ok(!shoppingListSrc.includes("window.addEventListener('hvachome:refresh'"), 'Manual hvachome:refresh listener must not be present');
+  assert.ok(!/useEffect\s*\([\s\S]*?fetchOpenTickets/.test(shoppingListSrc), 'Mount loader useEffect defining/calling fetchOpenTickets must be deleted');
+});
+
+check('37. Tickets hook has ref-guarded onSuccess pre-selecting first 5 open tickets and removes misleading switch/parts comment', () => {
+  assert.ok(/useRef\(false\)/.test(shoppingListSrc), 'Expected useRef(false) guard for initial pre-select');
+  assert.ok(
+    /useSWRData<Ticket\[\]>\(\s*'tickets-open'\s*,\s*fetchOpenTickets\s*,\s*\{[\s\S]*?onSuccess\s*:\s*\([^)]*\)\s*=>\s*\{[\s\S]*?if\s*\(\s*!\s*didInit\.current\b[\s\S]*?didInit\.current\s*=\s*true[\s\S]*?\.slice\(\s*0\s*,\s*5\s*\)[\s\S]*?\}\s*,?\s*\}\s*\)/.test(shoppingListSrc),
+    'Tickets useSWRData must carry ref-guarded onSuccess pre-selecting first 5 open tickets'
+  );
+  assert.ok(
+    !shoppingListSrc.includes('switch or parts in title/description'),
+    'Misleading "switch or parts in title/description" comment must be removed'
+  );
+});
+
+check('38. clearAll uses hook setData(null), handleGenerate keeps empty guard via refreshList, and selection effect keeps length > 0 guard', () => {
+  assert.ok(
+    /useSWRData<ShoppingListResponse\s*\|\s*null>\(\s*'shopping-list'\s*,\s*fetchShoppingList\s*\)/.test(shoppingListSrc)
+    && /setData\s*:\s*setShoppingList\b/.test(shoppingListSrc),
+    "Expected setData: setShoppingList destructured from 'shopping-list' useSWRData hook"
+  );
+  assert.ok(
+    /const\s+clearAll\s*=\s*\(\)\s*=>\s*\{\s*setSelectedTicketIds\(\[\]\);\s*setShoppingList\(null\);\s*\}/.test(shoppingListSrc),
+    'clearAll must clear selectedTicketIds and call setShoppingList(null)'
+  );
+  assert.ok(
+    /const\s+handleGenerate\s*=\s*async\s*\(\s*ticketIds:\s*number\[\]\s*\)\s*=>\s*\{\s*if\s*\(\s*ticketIds\.length\s*===\s*0\s*\)\s*\{\s*setShoppingList\(null\);\s*return;\s*\}\s*await\s+refreshList\(\);\s*\}/.test(shoppingListSrc),
+    'handleGenerate must keep empty guard and call await refreshList()'
+  );
+  assert.ok(
+    /useEffect\(\(\)\s*=>\s*\{\s*if\s*\(\s*selectedTicketIds\.length\s*>\s*0\s*\)\s*\{\s*handleGenerate\(selectedTicketIds\);\s*\}\s*\},\s*\[selectedTicketIds\]\)/.test(shoppingListSrc),
+    'Selection useEffect must keep selectedTicketIds.length > 0 guard verbatim'
+  );
+});
+
+check('39. useSWRData< consumers across components/ number 7 while direct apiClient. files stay 38', () => {
+  const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
+  const files = roots.flatMap((r) => collectFiles(r));
+  const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
+  assert.equal(swrConsumers.length, 7, `Expected 7 useSWRData< consumers, found ${swrConsumers.length}`);
   const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
   assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
 });
