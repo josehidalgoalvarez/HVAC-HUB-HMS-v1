@@ -10,6 +10,7 @@ const appliancePartsPath = path.resolve('components/appliances/detail/components
 const watchesViewPath = path.resolve('components/watches/WatchesView.tsx');
 const shoppingListPath = path.resolve('components/parts/ShoppingListSection.tsx');
 const insightsViewPath = path.resolve('components/insights/InsightsView.tsx');
+const partsViewPath = path.resolve('components/parts/PartsView.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -450,11 +451,106 @@ check('44. InsightsView.tsx drops data/loading/error useState (keeps expandedKey
   );
 });
 
-check('45. useSWRData< consumers across components/ number 8 while direct apiClient. files stay 38', () => {
+check('45. useSWRData< consumers across components/ at least 8 while direct apiClient. files stay 38', () => {
   const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
   const files = roots.flatMap((r) => collectFiles(r));
   const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
-  assert.equal(swrConsumers.length, 8, `Expected 8 useSWRData< consumers, found ${swrConsumers.length}`);
+  assert.ok(swrConsumers.length >= 8, `Expected at least 8 useSWRData< consumers, found ${swrConsumers.length}`);
+  const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
+  assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
+});
+
+const partsViewSrc = fs.readFileSync(partsViewPath, 'utf8');
+
+check("46. PartsView.tsx calls four useSWRData hooks ('parts', 'stockpiles', 'suppliers' with initialData; 'harvestCandidates' without)", () => {
+  assert.ok(
+    /useSWRData<PartRecord\[\]>\(\s*'parts'\s*,\s*fetchParts\s*,\s*\{\s*initialData:\s*SEED_PARTS\s*\}\s*\)/.test(partsViewSrc),
+    "Expected useSWRData<PartRecord[]>('parts', fetchParts, { initialData: SEED_PARTS })"
+  );
+  assert.ok(
+    /useSWRData<Stockpile\[\]>\(\s*'stockpiles'\s*,\s*fetchStockpiles\s*,\s*\{\s*initialData:\s*SEED_STOCKPILES\s*\}\s*\)/.test(partsViewSrc),
+    "Expected useSWRData<Stockpile[]>('stockpiles', fetchStockpiles, { initialData: SEED_STOCKPILES })"
+  );
+  assert.ok(
+    /useSWRData<SupplierRecord\[\]>\(\s*'suppliers'\s*,\s*fetchSuppliers\s*,\s*\{\s*initialData:\s*SEED_SUPPLIERS\s*\}\s*\)/.test(partsViewSrc),
+    "Expected useSWRData<SupplierRecord[]>('suppliers', fetchSuppliers, { initialData: SEED_SUPPLIERS })"
+  );
+  assert.ok(
+    /useSWRData<HarvestCandidate\[\]>\(\s*'harvestCandidates'\s*,\s*fetchHarvestCandidates\s*\)/.test(partsViewSrc),
+    "Expected useSWRData<HarvestCandidate[]>('harvestCandidates', fetchHarvestCandidates) with NO initialData"
+  );
+});
+
+check('47. PartsView.tsx defines 3 guarded SEED_* useCallback fetchers + unguarded fetchHarvestCandidates, each apiClient call once', () => {
+  for (const fn of ['getParts', 'getStockpiles', 'getSuppliers', 'getHarvestCandidates']) {
+    const matches = partsViewSrc.match(new RegExp(`apiClient\\.${fn}\\b`, 'g')) || [];
+    assert.equal(matches.length, 1, `Expected 1 apiClient.${fn}, found ${matches.length}`);
+  }
+  assert.ok(
+    /const\s+fetchParts\s*=\s*useCallback\(\s*async\s*\(\)\s*=>\s*\{[\s\S]*?apiClient\.getParts\(\)[\s\S]*?res\s*&&\s*res\.length\s*>\s*0\s*\?\s*res\s*:\s*SEED_PARTS/.test(partsViewSrc),
+    'fetchParts must wrap apiClient.getParts() with non-empty guard returning SEED_PARTS'
+  );
+  assert.ok(
+    /const\s+fetchStockpiles\s*=\s*useCallback\(\s*async\s*\(\)\s*=>\s*\{[\s\S]*?apiClient\.getStockpiles\(\)[\s\S]*?res\s*&&\s*res\.length\s*>\s*0\s*\?\s*res\s*:\s*SEED_STOCKPILES/.test(partsViewSrc),
+    'fetchStockpiles must wrap apiClient.getStockpiles() with non-empty guard returning SEED_STOCKPILES'
+  );
+  assert.ok(
+    /const\s+fetchSuppliers\s*=\s*useCallback\(\s*async\s*\(\)\s*=>\s*\{[\s\S]*?apiClient\.getSuppliers\(\)[\s\S]*?res\s*&&\s*res\.length\s*>\s*0\s*\?\s*res\s*:\s*SEED_SUPPLIERS/.test(partsViewSrc),
+    'fetchSuppliers must wrap apiClient.getSuppliers() with non-empty guard returning SEED_SUPPLIERS'
+  );
+  assert.ok(
+    /const\s+fetchHarvestCandidates\s*=\s*useCallback\(\s*\(\)\s*=>\s*apiClient\.getHarvestCandidates\(\)\s*,\s*\[\]\s*\)/.test(partsViewSrc),
+    'fetchHarvestCandidates must wrap bare apiClient.getHarvestCandidates() with NO guard'
+  );
+});
+
+check('48. PartsView.tsx has zero useEffect(, zero appCache, zero hvachome:refresh, zero loadPartsData, refreshAll wired, 8-way OR loading', () => {
+  assert.equal((partsViewSrc.match(/\buseEffect\s*\(/g) || []).length, 0, 'Expected 0 useEffect( calls');
+  assert.equal((partsViewSrc.match(/\bappCache\b/g) || []).length, 0, 'Expected 0 appCache references');
+  assert.ok(!partsViewSrc.includes("window.addEventListener('hvachome:refresh'"), 'Manual hvachome:refresh listener must be deleted');
+  assert.equal((partsViewSrc.match(/\bloadPartsData\b/g) || []).length, 0, 'Expected 0 loadPartsData references');
+  assert.ok(/<PullToRefresh\s+onRefresh=\{refreshAll\}>/.test(partsViewSrc), 'PullToRefresh onRefresh must call refreshAll');
+  assert.ok(/onClick=\{refreshAll\}/.test(partsViewSrc), 'Refresh button onClick must call refreshAll');
+  assert.ok(
+    /const\s+loading\s*=\s*partsLoading\s*\|\|\s*stockpilesLoading\s*\|\|\s*suppliersLoading\s*\|\|\s*harvestLoading\s*\|\|\s*partsRevalidating\s*\|\|\s*stockpilesRevalidating\s*\|\|\s*suppliersRevalidating\s*\|\|\s*harvestRevalidating\s*;/.test(partsViewSrc),
+    'loading must be the 8-way OR of all 4 isLoading and all 4 isRevalidating flags'
+  );
+});
+
+check("49. PartsView.tsx writes stay (updatePart/usePart/handleAddPartSuccess) with optimistic setParts + await refreshParts(), zero appCache.set('parts', alert( preserved", () => {
+  assert.equal((partsViewSrc.match(/apiClient\.updatePart\b/g) || []).length, 1, 'Expected 1 apiClient.updatePart');
+  assert.equal((partsViewSrc.match(/apiClient\.usePart\b/g) || []).length, 1, 'Expected 1 apiClient.usePart');
+  assert.equal((partsViewSrc.match(/appCache\.set\(\s*'parts'/g) || []).length, 0, "Expected 0 appCache.set('parts' lines");
+  assert.ok(
+    /handleUsePartSuccess[\s\S]*?apiClient\.updatePart[\s\S]*?setParts\(prev\s*=>[\s\S]*?await\s+refreshParts\(\);[\s\S]*?apiClient\.usePart[\s\S]*?setParts\(prev\s*=>[\s\S]*?await\s+refreshParts\(\);/.test(partsViewSrc),
+    'Both branches of handleUsePartSuccess must keep optimistic setParts(prev => ...) followed by await refreshParts()'
+  );
+  assert.ok(
+    partsViewSrc.includes("alert(err.message || 'Failed to update part in stash');"),
+    'alert( in handleUsePartSuccess catch must stay verbatim'
+  );
+  assert.ok(
+    /handleAddPartSuccess[\s\S]*?setParts\(prev\s*=>\s*\[newPart,\s*\.\.\.prev\]\);[\s\S]*?addPartModal\.close\(\);[\s\S]*?await\s+refreshParts\(\);/.test(partsViewSrc),
+    'handleAddPartSuccess must keep optimistic prepend, addPartModal.close(), and await refreshParts()'
+  );
+});
+
+check('50. PartsView.tsx StockTransferModal and HarvestTransferModal onSuccess call refreshAll() and keep flash messages verbatim', () => {
+  assert.ok(
+    /<StockTransferModal[\s\S]*?onSuccess=\{\(result\)\s*=>\s*\{\s*refreshAll\(\);[\s\S]*?between stockpiles! Provenance audit logged\./.test(partsViewSrc),
+    'StockTransferModal onSuccess must call refreshAll() and preserve flash message'
+  );
+  assert.ok(
+    /<HarvestTransferModal[\s\S]*?onSuccess=\{\(result\)\s*=>\s*\{\s*refreshAll\(\);[\s\S]*?from vacant unit! Stock transfer and append-only correction logged\./.test(partsViewSrc),
+    'HarvestTransferModal onSuccess must call refreshAll() and preserve flash message'
+  );
+});
+
+check('51. useSWRData< consumers across components/ number 9 while direct apiClient. files stay 38', () => {
+  const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
+  const files = roots.flatMap((r) => collectFiles(r));
+  const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
+  assert.equal(swrConsumers.length, 9, `Expected 9 useSWRData< consumers, found ${swrConsumers.length}`);
   const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
   assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
 });

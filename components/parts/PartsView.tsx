@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import { apiClient } from '../../src/api/client';
-import { appCache } from '../../src/offline/cache';
+import { useSWRData } from '../../src/offline/useSWRData';
 import { PullToRefresh } from '../common/PullToRefresh';
 import { TabBar } from '../common/TabBar';
 import { PartSearchSection } from './PartSearchSection';
@@ -29,11 +29,6 @@ export const PartsView: React.FC<PartsViewProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'search' | 'harvest' | 'suppliers'>('search');
   const [searchQuery, setSearchQuery] = useState('');
-  const [parts, setParts] = useState<PartRecord[]>(SEED_PARTS);
-  const [stockpiles, setStockpiles] = useState<Stockpile[]>(SEED_STOCKPILES);
-  const [suppliers, setSuppliers] = useState<SupplierRecord[]>(SEED_SUPPLIERS);
-  const [harvestCandidates, setHarvestCandidates] = useState<HarvestCandidate[]>([]);
-  const [loading, setLoading] = useState(false);
   const [flashMsg, setFlashMsg] = useState<{ text: string; type: 'success' | 'warning' } | null>(null);
 
   // Modal state
@@ -43,62 +38,61 @@ export const PartsView: React.FC<PartsViewProps> = ({
   const addPartModal = useModalState();
   const transferModal = useModalState();
 
-  const loadPartsData = async () => {
-    try {
-      setLoading(true);
-      const [partsRes, spRes, suppRes, harvestRes] = await Promise.allSettled([
-        apiClient.getParts(),
-        apiClient.getStockpiles(),
-        apiClient.getSuppliers(),
-        apiClient.getHarvestCandidates(),
-      ]);
-
-      if (partsRes.status === 'fulfilled' && partsRes.value && partsRes.value.length > 0) {
-        setParts(partsRes.value);
-        appCache.set('parts', partsRes.value);
-      }
-
-      if (spRes.status === 'fulfilled' && spRes.value && spRes.value.length > 0) {
-        setStockpiles(spRes.value);
-        appCache.set('stockpiles', spRes.value);
-      }
-
-      if (suppRes.status === 'fulfilled' && suppRes.value && suppRes.value.length > 0) {
-        setSuppliers(suppRes.value);
-        appCache.set('suppliers', suppRes.value);
-      }
-
-      if (harvestRes.status === 'fulfilled' && harvestRes.value) {
-        setHarvestCandidates(harvestRes.value);
-        appCache.set('harvestCandidates', harvestRes.value);
-      }
-    } catch (err) {
-      console.warn('Using cached/seeded parts data due to offline/API error:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    // 1. Instant non-blocking cache population
-    Promise.all([
-      appCache.get<PartRecord[]>('parts'),
-      appCache.get<Stockpile[]>('stockpiles'),
-      appCache.get<SupplierRecord[]>('suppliers'),
-    ]).then(([cp, cs, csupp]) => {
-      if (cp && cp.length) setParts(cp);
-      if (cs && cs.length) setStockpiles(cs);
-      if (csupp && csupp.length) setSuppliers(csupp);
-    });
-
-    // 2. Background revalidation
-    loadPartsData();
-
-    // 3. Global refresh listener
-    const handleGlobalRefresh = () => loadPartsData();
-    window.addEventListener('hvachome:refresh', handleGlobalRefresh);
-    return () => window.removeEventListener('hvachome:refresh', handleGlobalRefresh);
+  const fetchParts = useCallback(async () => {
+    const res = await apiClient.getParts();
+    return res && res.length > 0 ? res : SEED_PARTS;
   }, []);
+
+  const fetchStockpiles = useCallback(async () => {
+    const res = await apiClient.getStockpiles();
+    return res && res.length > 0 ? res : SEED_STOCKPILES;
+  }, []);
+
+  const fetchSuppliers = useCallback(async () => {
+    const res = await apiClient.getSuppliers();
+    return res && res.length > 0 ? res : SEED_SUPPLIERS;
+  }, []);
+
+  const fetchHarvestCandidates = useCallback(() => apiClient.getHarvestCandidates(), []);
+
+  const {
+    data: partsData,
+    setData: setParts,
+    isLoading: partsLoading,
+    isRevalidating: partsRevalidating,
+    refresh: refreshParts,
+  } = useSWRData<PartRecord[]>('parts', fetchParts, { initialData: SEED_PARTS });
+
+  const {
+    data: stockpilesData,
+    isLoading: stockpilesLoading,
+    isRevalidating: stockpilesRevalidating,
+    refresh: refreshStockpiles,
+  } = useSWRData<Stockpile[]>('stockpiles', fetchStockpiles, { initialData: SEED_STOCKPILES });
+
+  const {
+    data: suppliersData,
+    isLoading: suppliersLoading,
+    isRevalidating: suppliersRevalidating,
+    refresh: refreshSuppliers,
+  } = useSWRData<SupplierRecord[]>('suppliers', fetchSuppliers, { initialData: SEED_SUPPLIERS });
+
+  const {
+    data: harvestData,
+    isLoading: harvestLoading,
+    isRevalidating: harvestRevalidating,
+    refresh: refreshHarvestCandidates,
+  } = useSWRData<HarvestCandidate[]>('harvestCandidates', fetchHarvestCandidates);
+
+  const parts = partsData ?? SEED_PARTS;
+  const stockpiles = stockpilesData ?? SEED_STOCKPILES;
+  const suppliers = suppliersData ?? SEED_SUPPLIERS;
+  const harvestCandidates = harvestData ?? [];
+  const loading = partsLoading || stockpilesLoading || suppliersLoading || harvestLoading || partsRevalidating || stockpilesRevalidating || suppliersRevalidating || harvestRevalidating;
+
+  const refreshAll = useCallback(async () => {
+    await Promise.all([refreshParts(), refreshStockpiles(), refreshSuppliers(), refreshHarvestCandidates()]);
+  }, [refreshParts, refreshStockpiles, refreshSuppliers, refreshHarvestCandidates]);
 
   const handleUsePartSuccess = async (payload: LogPartUseResult) => {
     if (!activePartForUsage) return;
@@ -119,7 +113,6 @@ export const PartsView: React.FC<PartsViewProps> = ({
         setParts(prev =>
           prev.map(p => (p.id === activePartForUsage.id ? updatedPart : p))
         );
-        appCache.set('parts', parts.map(p => (p.id === activePartForUsage.id ? updatedPart : p)));
 
         setActivePartForUsage(null);
         setFlashMsg({
@@ -127,6 +120,7 @@ export const PartsView: React.FC<PartsViewProps> = ({
           type: 'success',
         });
         setTimeout(() => setFlashMsg(null), 5000);
+        await refreshParts();
         return;
       }
 
@@ -136,7 +130,6 @@ export const PartsView: React.FC<PartsViewProps> = ({
       setParts(prev =>
         prev.map(p => (p.id === activePartForUsage.id ? (result.part || { ...p, quantity_on_hand: result.new_quantity, is_reorder: result.is_reorder }) : p))
       );
-      appCache.set('parts', parts.map(p => (p.id === activePartForUsage.id ? (result.part || { ...p, quantity_on_hand: result.new_quantity, is_reorder: result.is_reorder }) : p)));
 
       setActivePartForUsage(null);
       if (result.is_reorder) {
@@ -151,20 +144,21 @@ export const PartsView: React.FC<PartsViewProps> = ({
         });
       }
       setTimeout(() => setFlashMsg(null), 5000);
+      await refreshParts();
     } catch (err: any) {
       alert(err.message || 'Failed to update part in stash');
     }
   };
 
-  const handleAddPartSuccess = (newPart: PartRecord) => {
+  const handleAddPartSuccess = async (newPart: PartRecord) => {
     setParts(prev => [newPart, ...prev]);
-    appCache.set('parts', [newPart, ...parts]);
     addPartModal.close();
     setFlashMsg({
       text: `Part "${newPart.name}" added to stash successfully!`,
       type: 'success',
     });
     setTimeout(() => setFlashMsg(null), 5000);
+    await refreshParts();
   };
 
   return (
@@ -224,7 +218,7 @@ export const PartsView: React.FC<PartsViewProps> = ({
           </button>
 
           <button
-            onClick={loadPartsData}
+            onClick={refreshAll}
             disabled={loading}
             className="w-11 h-11 shrink-0 rounded-xl border border-gray-200 dark:border-gray-800 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-neutral-800 transition-colors"
             title="Refresh Catalog"
@@ -278,7 +272,7 @@ export const PartsView: React.FC<PartsViewProps> = ({
       />
 
       {/* Tab Panels */}
-      <PullToRefresh onRefresh={loadPartsData}>
+      <PullToRefresh onRefresh={refreshAll}>
         {activeTab === 'search' && (
           <PartSearchSection
             parts={parts}
@@ -339,7 +333,7 @@ export const PartsView: React.FC<PartsViewProps> = ({
         stockpiles={stockpiles}
         onClose={transferModal.close}
         onSuccess={(result) => {
-          loadPartsData();
+          refreshAll();
           setFlashMsg({
             text: `Transferred ${result.quantity || 1}x ${result.item_name || 'part'} between stockpiles! Provenance audit logged.`,
             type: 'success',
@@ -356,7 +350,7 @@ export const PartsView: React.FC<PartsViewProps> = ({
           isOpen={true}
           onClose={() => setActiveCandidateForTransfer(null)}
           onSuccess={(result) => {
-            loadPartsData();
+            refreshAll();
             setFlashMsg({
               text: `Transferred ${result.item_name || 'appliance'} from vacant unit! Stock transfer and append-only correction logged.`,
               type: 'success',
