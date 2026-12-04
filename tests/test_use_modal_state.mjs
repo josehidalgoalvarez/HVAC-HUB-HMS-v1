@@ -1002,7 +1002,7 @@ check('68. SnoozeModal renders <ModalError message={modalState.error} /> and all
   assert.equal(disabledMatches.length, 4, `Expected 4 disabled={modalState.submitting} buttons (3 durations + Cancel), got ${disabledMatches.length}`);
 });
 
-check('69. WatchesView handleSnooze calls apiClient.snoozeWatch(watchId, duration) + setFeedbackMessage + loadData() in order, and contains NO alert(`Failed to snooze', () => {
+check('69. WatchesView handleSnooze calls apiClient.snoozeWatch(watchId, duration) + setFeedbackMessage + refreshAll() in order, and contains NO alert(`Failed to snooze', () => {
   const src = fs.readFileSync(watchesViewPath, 'utf8');
   const start = src.indexOf('const handleSnooze =');
   const end = src.indexOf('const handleAcknowledge =', start);
@@ -1010,10 +1010,10 @@ check('69. WatchesView handleSnooze calls apiClient.snoozeWatch(watchId, duratio
   const fnBody = src.slice(start, end);
   const idxApi = fnBody.indexOf('await apiClient.snoozeWatch(watchId, duration);');
   const idxMsg = fnBody.indexOf('setFeedbackMessage(`Watch snoozed for ${duration}`);');
-  const idxLoad = fnBody.indexOf('await loadData();');
+  const idxLoad = fnBody.indexOf('await refreshAll();');
   assert.ok(idxApi !== -1, 'Missing await apiClient.snoozeWatch(watchId, duration);');
   assert.ok(idxMsg !== -1, 'Missing setFeedbackMessage in handleSnooze');
-  assert.ok(idxLoad !== -1, 'Missing await loadData(); in handleSnooze');
+  assert.ok(idxLoad !== -1, 'Missing await refreshAll(); in handleSnooze');
   assert.ok(idxApi < idxMsg && idxMsg < idxLoad, 'handleSnooze order violated');
   assert.ok(!fnBody.includes('alert(`Failed to snooze'), 'WatchesView handleSnooze must not contain alert(`Failed to snooze');
 });
@@ -1079,7 +1079,7 @@ check("74. CreateWatchModal renders <ModalError message={modalState.error} /> be
   );
 });
 
-check('75. WatchesView handleCreateWatch calls apiClient.createWatch(data) + setFeedbackMessage + loadData() in order, and contains NO alert(`Failed to create watch', () => {
+check('75. WatchesView handleCreateWatch calls apiClient.createWatch(data) + setFeedbackMessage + refreshAll() in order, and contains NO alert(`Failed to create watch', () => {
   const src = fs.readFileSync(watchesViewPath, 'utf8');
   const start = src.indexOf('const handleCreateWatch =');
   const end = src.indexOf('const filteredWatches =', start);
@@ -1087,10 +1087,10 @@ check('75. WatchesView handleCreateWatch calls apiClient.createWatch(data) + set
   const fnBody = src.slice(start, end);
   const idxApi = fnBody.indexOf('await apiClient.createWatch(data);');
   const idxMsg = fnBody.indexOf("setFeedbackMessage('New watch created successfully');");
-  const idxLoad = fnBody.indexOf('await loadData();');
+  const idxLoad = fnBody.indexOf('await refreshAll();');
   assert.ok(idxApi !== -1, 'Missing await apiClient.createWatch(data);');
   assert.ok(idxMsg !== -1, 'Missing setFeedbackMessage in handleCreateWatch');
-  assert.ok(idxLoad !== -1, 'Missing await loadData(); in handleCreateWatch');
+  assert.ok(idxLoad !== -1, 'Missing await refreshAll(); in handleCreateWatch');
   assert.ok(idxApi < idxMsg && idxMsg < idxLoad, 'handleCreateWatch order violated');
   assert.ok(!fnBody.includes('alert(`Failed to create watch'), 'WatchesView handleCreateWatch must not contain alert(`Failed to create watch');
 });

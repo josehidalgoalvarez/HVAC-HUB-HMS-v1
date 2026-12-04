@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import type { WatchRecord, WatchDigestResponse } from '../../types/domain';
 import apiClient from '../../src/api/client';
-import { appCache } from '../../src/offline/cache';
+import { useSWRData } from '../../src/offline/useSWRData';
 import { PullToRefresh } from '../common/PullToRefresh';
 import { TabBar } from '../common/TabBar';
 import { EmptyState } from '../common/EmptyState';
@@ -16,51 +16,34 @@ interface WatchesViewProps {
 
 export const WatchesView: React.FC<WatchesViewProps> = ({ onBack }) => {
   const [activeTab, setActiveTab] = useState<'digest' | 'all'>('digest');
-  const [watches, setWatches] = useState<WatchRecord[]>([]);
-  const [digest, setDigest] = useState<WatchDigestResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const fetchWatches = useCallback(() => apiClient.getWatches(), []);
+  const fetchDigest = useCallback(() => apiClient.getWatchDigest(), []);
+
+  const {
+    data: cachedWatches,
+    isLoading: watchesLoading,
+    refresh: refreshWatches,
+  } = useSWRData<WatchRecord[]>('watches', fetchWatches);
+
+  const {
+    data: cachedDigest,
+    isLoading: digestLoading,
+    refresh: refreshDigest,
+  } = useSWRData<WatchDigestResponse>('watch_digest', fetchDigest);
+
+  const watches = cachedWatches ?? [];
+  const digest = cachedDigest ?? null;
+  const isLoading = watchesLoading && digestLoading;
+
+  const refreshAll = useCallback(async () => {
+    await Promise.all([refreshWatches(), refreshDigest()]);
+  }, [refreshWatches, refreshDigest]);
+
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [selectedWatchForSnooze, setSelectedWatchForSnooze] = useState<WatchRecord | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [filterType, setFilterType] = useState<string>('all');
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
-
-  const loadData = useCallback(async () => {
-    try {
-      const [allWatches, digestRes] = await Promise.all([
-        apiClient.getWatches(),
-        apiClient.getWatchDigest(),
-      ]);
-      setWatches(allWatches);
-      setDigest(digestRes);
-      appCache.set('watches', allWatches);
-      appCache.set('watch_digest', digestRes);
-    } catch (err: any) {
-      console.error('Failed to load watches:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    // 1. Instant cache load
-    Promise.all([
-      appCache.get<WatchRecord[]>('watches'),
-      appCache.get<WatchDigestResponse>('watch_digest'),
-    ]).then(([cw, cd]) => {
-      if (cw) setWatches(cw);
-      if (cd) setDigest(cd);
-      if (cw || cd) setIsLoading(false);
-    });
-
-    // 2. Background revalidation
-    loadData();
-
-    // 3. Global refresh listener
-    const handleGlobalRefresh = () => loadData();
-    window.addEventListener('hvachome:refresh', handleGlobalRefresh);
-    return () => window.removeEventListener('hvachome:refresh', handleGlobalRefresh);
-  }, [loadData]);
 
   const handleEvaluateNow = async () => {
     setIsEvaluating(true);
@@ -68,7 +51,7 @@ export const WatchesView: React.FC<WatchesViewProps> = ({ onBack }) => {
       const res = await apiClient.evaluateWatches();
       setFeedbackMessage(res.message);
       setTimeout(() => setFeedbackMessage(null), 4000);
-      await loadData();
+      await refreshAll();
     } catch (err: any) {
       alert(`Evaluation failed: ${err.message || 'Unknown error'}`);
     } finally {
@@ -80,7 +63,7 @@ export const WatchesView: React.FC<WatchesViewProps> = ({ onBack }) => {
     await apiClient.snoozeWatch(watchId, duration);
     setFeedbackMessage(`Watch snoozed for ${duration}`);
     setTimeout(() => setFeedbackMessage(null), 3000);
-    await loadData();
+    await refreshAll();
   };
 
   const handleAcknowledge = async (watch: WatchRecord) => {
@@ -88,7 +71,7 @@ export const WatchesView: React.FC<WatchesViewProps> = ({ onBack }) => {
       await apiClient.acknowledgeWatch(watch.id);
       setFeedbackMessage(`Watch #${watch.id} acknowledged`);
       setTimeout(() => setFeedbackMessage(null), 3000);
-      await loadData();
+      await refreshAll();
     } catch (err: any) {
       alert(`Failed to acknowledge: ${err.message}`);
     }
@@ -99,7 +82,7 @@ export const WatchesView: React.FC<WatchesViewProps> = ({ onBack }) => {
       await apiClient.resolveWatch(watch.id);
       setFeedbackMessage(`Watch #${watch.id} marked resolved`);
       setTimeout(() => setFeedbackMessage(null), 3000);
-      await loadData();
+      await refreshAll();
     } catch (err: any) {
       alert(`Failed to resolve: ${err.message}`);
     }
@@ -108,7 +91,7 @@ export const WatchesView: React.FC<WatchesViewProps> = ({ onBack }) => {
   const handleReactivate = async (watch: WatchRecord) => {
     try {
       await apiClient.reactivateWatch(watch.id);
-      await loadData();
+      await refreshAll();
     } catch (err: any) {
       alert(`Failed to reactivate: ${err.message}`);
     }
@@ -118,7 +101,7 @@ export const WatchesView: React.FC<WatchesViewProps> = ({ onBack }) => {
     await apiClient.createWatch(data);
     setFeedbackMessage('New watch created successfully');
     setTimeout(() => setFeedbackMessage(null), 3000);
-    await loadData();
+    await refreshAll();
   };
 
   const filteredWatches = watches.filter((w) => {
@@ -210,12 +193,12 @@ export const WatchesView: React.FC<WatchesViewProps> = ({ onBack }) => {
       />
 
       {/* Tab Content */}
-      <PullToRefresh onRefresh={loadData}>
+      <PullToRefresh onRefresh={refreshAll}>
         {activeTab === 'digest' ? (
           <DigestSection
             digest={digest}
             isLoading={isLoading}
-            onRefresh={loadData}
+            onRefresh={refreshAll}
             onSnooze={(w) => setSelectedWatchForSnooze(w)}
             onAcknowledge={handleAcknowledge}
             onResolve={handleResolve}

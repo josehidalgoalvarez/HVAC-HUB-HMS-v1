@@ -7,6 +7,7 @@ const ticketViewPath = path.resolve('components/tickets/TicketListView.tsx');
 const sopRunsViewPath = path.resolve('components/tickets/detail/TicketSopRunsSection.tsx');
 const propDetailViewPath = path.resolve('components/properties/PropertyDetailView.tsx');
 const appliancePartsPath = path.resolve('components/appliances/detail/components/AppliancePartsSection.tsx');
+const watchesViewPath = path.resolve('components/watches/WatchesView.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -42,6 +43,7 @@ const ticketSrc = fs.readFileSync(ticketViewPath, 'utf8');
 const sopRunsSrc = fs.readFileSync(sopRunsViewPath, 'utf8');
 const propDetailSrc = fs.readFileSync(propDetailViewPath, 'utf8');
 const appliancePartsSrc = fs.readFileSync(appliancePartsPath, 'utf8');
+const watchesSrc = fs.readFileSync(watchesViewPath, 'utf8');
 
 check('1. SOPListView.tsx imports useSWRData from src/offline/useSWRData', () => {
   assert.ok(
@@ -234,11 +236,75 @@ check('25. Write stays: apiClient.createManualBuyItem appears exactly once insid
   );
 });
 
-check('26. useSWRData< consumers across components/ number 5 while direct apiClient. files stay 38', () => {
+check('26. useSWRData< consumers across components/ is at least 5 while direct apiClient. files stay 38', () => {
   const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
   const files = roots.flatMap((r) => collectFiles(r));
   const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
-  assert.equal(swrConsumers.length, 5, `Expected 5 useSWRData< consumers, found ${swrConsumers.length}`);
+  assert.ok(swrConsumers.length >= 5, `Expected at least 5 useSWRData< consumers, found ${swrConsumers.length}`);
+  const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
+  assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
+});
+
+check('27. WatchesView.tsx imports useSWRData from src/offline/useSWRData', () => {
+  assert.ok(
+    /import\s*\{[^}]*\buseSWRData\b[^}]*\}\s*from\s*['"][^'"]*src\/offline\/useSWRData['"]/.test(watchesSrc),
+    'Missing useSWRData import from src/offline/useSWRData'
+  );
+});
+
+check("28. WatchesView.tsx calls useSWRData<WatchRecord[]>('watches') and useSWRData<WatchDigestResponse>('watch_digest')", () => {
+  assert.ok(
+    /useSWRData<WatchRecord\[\]>\(\s*'watches'\s*,\s*\w+\s*\)/.test(watchesSrc),
+    "Expected useSWRData<WatchRecord[]>('watches', fetcher)"
+  );
+  assert.ok(
+    /useSWRData<WatchDigestResponse>\(\s*'watch_digest'\s*,\s*\w+\s*\)/.test(watchesSrc),
+    "Expected useSWRData<WatchDigestResponse>('watch_digest', fetcher)"
+  );
+});
+
+check('29. apiClient.getWatches and apiClient.getWatchDigest each appear once inside dedicated useCallback fetchers wired to useSWRData', () => {
+  const wMatches = watchesSrc.match(/apiClient\.getWatches/g) || [];
+  const dMatches = watchesSrc.match(/apiClient\.getWatchDigest/g) || [];
+  assert.equal(wMatches.length, 1, `Expected 1 apiClient.getWatches, found ${wMatches.length}`);
+  assert.equal(dMatches.length, 1, `Expected 1 apiClient.getWatchDigest, found ${dMatches.length}`);
+  assert.ok(
+    /const\s+fetchWatches\s*=\s*useCallback\(\(\)\s*=>\s*apiClient\.getWatches\(\)/.test(watchesSrc)
+    && /useSWRData<WatchRecord\[\]>\(\s*'watches'\s*,\s*fetchWatches\s*\)/.test(watchesSrc),
+    'fetchWatches useCallback must wrap apiClient.getWatches() and be passed to useSWRData<WatchRecord[]>(\'watches\', fetchWatches)'
+  );
+  assert.ok(
+    /const\s+fetchDigest\s*=\s*useCallback\(\(\)\s*=>\s*apiClient\.getWatchDigest\(\)/.test(watchesSrc)
+    && /useSWRData<WatchDigestResponse>\(\s*'watch_digest'\s*,\s*fetchDigest\s*\)/.test(watchesSrc),
+    'fetchDigest useCallback must wrap apiClient.getWatchDigest() and be passed to useSWRData<WatchDigestResponse>(\'watch_digest\', fetchDigest)'
+  );
+});
+
+check('30. WatchesView.tsx has zero useEffect( calls, zero appCache references, and zero manual hvachome:refresh listener', () => {
+  assert.equal((watchesSrc.match(/\buseEffect\s*\(/g) || []).length, 0, 'Expected 0 useEffect( calls');
+  assert.equal((watchesSrc.match(/\bappCache\b/g) || []).length, 0, 'Expected 0 appCache references');
+  assert.ok(!watchesSrc.includes("window.addEventListener('hvachome:refresh'"), 'Manual hvachome:refresh listener must be deleted');
+});
+
+check('31. WatchesView.tsx combines both hooks isLoading values with && (not ||)', () => {
+  assert.ok(/const\s+isLoading\s*=\s*watchesLoading\s*&&\s*digestLoading\b/.test(watchesSrc), 'Expected isLoading = watchesLoading && digestLoading');
+  assert.ok(!/watchesLoading\s*\|\|\s*digestLoading/.test(watchesSrc), 'Must NOT combine loading flags with ||');
+});
+
+check('32. Writes stay and loader is gone: zero loadData refs, all 6 writes intact, and both onRefresh props use combined refresh', () => {
+  assert.equal((watchesSrc.match(/\bloadData\b/g) || []).length, 0, 'Expected 0 loadData references');
+  for (const fn of ['evaluateWatches', 'snoozeWatch', 'acknowledgeWatch', 'resolveWatch', 'reactivateWatch', 'createWatch']) {
+    assert.ok(watchesSrc.includes(`apiClient.${fn}`), `Missing write call apiClient.${fn}`);
+  }
+  assert.ok(/<PullToRefresh\s+onRefresh=\{refreshAll\}>/.test(watchesSrc), 'PullToRefresh onRefresh must call refreshAll');
+  assert.ok(/<DigestSection[\s\S]*?onRefresh=\{refreshAll\}/.test(watchesSrc), 'DigestSection onRefresh must call refreshAll');
+});
+
+check('33. useSWRData< consumers across components/ number 6 while direct apiClient. files stay 38', () => {
+  const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
+  const files = roots.flatMap((r) => collectFiles(r));
+  const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
+  assert.equal(swrConsumers.length, 6, `Expected 6 useSWRData< consumers, found ${swrConsumers.length}`);
   const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
   assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
 });
