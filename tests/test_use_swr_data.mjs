@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 
 const sopViewPath = path.resolve('components/sops/SOPListView.tsx');
 const ticketViewPath = path.resolve('components/tickets/TicketListView.tsx');
+const sopRunsViewPath = path.resolve('components/tickets/detail/TicketSopRunsSection.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -36,6 +37,7 @@ console.log('--- useSWRData Adoption Tests ---');
 
 const sopSrc = fs.readFileSync(sopViewPath, 'utf8');
 const ticketSrc = fs.readFileSync(ticketViewPath, 'utf8');
+const sopRunsSrc = fs.readFileSync(sopRunsViewPath, 'utf8');
 
 check('1. SOPListView.tsx imports useSWRData from src/offline/useSWRData', () => {
   assert.ok(
@@ -93,7 +95,7 @@ check('8. useSWRData adoption count across components/ is 2 (TicketListView + SO
   const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
   const files = roots.flatMap((r) => collectFiles(r));
   const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
-  assert.equal(swrConsumers.length, 2, `Expected 2 useSWRData< consumers, found ${swrConsumers.length}`);
+  assert.ok(swrConsumers.length >= 2, `Expected at least 2 useSWRData< consumers, found ${swrConsumers.length}`);
   const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
   assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
 });
@@ -104,6 +106,51 @@ check('9. Regression guard: TicketListView.tsx still imports and calls useSWRDat
     'TicketListView.tsx missing useSWRData import'
   );
   assert.ok(/useSWRData</.test(ticketSrc), 'TicketListView.tsx missing useSWRData call');
+});
+
+check('10. TicketSopRunsSection.tsx imports useSWRData from src/offline/useSWRData', () => {
+  assert.ok(
+    /import\s*\{[^}]*\buseSWRData\b[^}]*\}\s*from\s*['"][^'"]*src\/offline\/useSWRData['"]/.test(sopRunsSrc),
+    'Missing useSWRData import from src/offline/useSWRData'
+  );
+});
+
+check('11. TicketSopRunsSection.tsx calls useSWRData<SOPRun[]> with a per-ticket key containing ticketId (not bare sop-runs)', () => {
+  assert.ok(
+    /useSWRData<SOPRun\[\]>\(\s*`sop-runs-\$\{ticketId\}`/.test(sopRunsSrc),
+    'Expected useSWRData<SOPRun[]>(`sop-runs-${ticketId}`, ...)'
+  );
+  assert.ok(!/useSWRData<SOPRun\[\]>\(\s*'sop-runs'/.test(sopRunsSrc), 'Must not use bare sop-runs key');
+});
+
+check('12. apiClient.getSopRuns appears exactly once in TicketSopRunsSection.tsx inside a useCallback fetcher with { ticket_id: ticketId }', () => {
+  const matches = sopRunsSrc.match(/apiClient\.getSopRuns/g) || [];
+  assert.equal(matches.length, 1, `Expected 1 apiClient.getSopRuns, found ${matches.length}`);
+  assert.ok(
+    /useCallback\s*\([\s\S]*?apiClient\.getSopRuns\(\{\s*ticket_id:\s*ticketId\s*\}\)/.test(sopRunsSrc),
+    'apiClient.getSopRuns({ ticket_id: ticketId }) must be inside a useCallback fetcher'
+  );
+});
+
+check('13. TicketSopRunsSection.tsx has zero useEffect( calls', () => {
+  const matches = sopRunsSrc.match(/\buseEffect\s*\(/g) || [];
+  assert.equal(matches.length, 0, `Expected 0 useEffect( calls, found ${matches.length}`);
+});
+
+check('14. TicketSopRunsSection.tsx error banner uses sopRunsError and Retry button calls useSWRData refreshSopRuns', () => {
+  assert.ok(/error:\s*sopRunsError/.test(sopRunsSrc), 'Expected error: sopRunsError from useSWRData');
+  assert.ok(/refresh:\s*refreshSopRuns/.test(sopRunsSrc), 'Expected refresh: refreshSopRuns from useSWRData');
+  assert.ok(/role="alert"[\s\S]*?\{sopRunsError\}/.test(sopRunsSrc), 'Expected role="alert" banner rendering {sopRunsError}');
+  assert.ok(/onClick=\{refreshSopRuns\}[\s\S]*?>\s*Retry\s*<\/button>/.test(sopRunsSrc), 'Expected Retry button onClick={refreshSopRuns}');
+});
+
+check('15. useSWRData< consumers across components/ number 3 while direct apiClient. files stay 38', () => {
+  const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
+  const files = roots.flatMap((r) => collectFiles(r));
+  const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
+  assert.equal(swrConsumers.length, 3, `Expected 3 useSWRData< consumers, found ${swrConsumers.length}`);
+  const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
+  assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
 });
 
 console.log(`\nuseSWRData Tests: ${passes} Passed, ${failures} Failed`);

@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { SOPRun } from '../../../types/domain';
 import { apiClient } from '../../../src/api/client';
+import { useSWRData } from '../../../src/offline/useSWRData';
 import { formatDateTime } from '../../../utils/dateUtils';
 
 const formatRunDuration = (totalSeconds: number): string => {
@@ -23,28 +24,20 @@ interface TicketSopRunsSectionProps {
 }
 
 export const TicketSopRunsSection: React.FC<TicketSopRunsSectionProps> = ({ ticketId, onRunSop }) => {
-  const [sopRuns, setSopRuns] = useState<SOPRun[]>([]);
-  const [sopRunsLoading, setSopRunsLoading] = useState(false);
-  const [sopRunsError, setSopRunsError] = useState<string | null>(null);
-  const [expandedRunId, setExpandedRunId] = useState<number | null>(null);
-
-  const loadSopRuns = async () => {
-    try {
-      setSopRunsLoading(true);
-      setSopRunsError(null);
-      const runs = await apiClient.getSopRuns({ ticket_id: ticketId });
-      setSopRuns(runs || []);
-    } catch (err: unknown) {
-      setSopRunsError(err instanceof Error ? err.message : 'Failed to load SOP runs');
-    } finally {
-      setSopRunsLoading(false);
-    }
-  };
-
-
-  useEffect(() => {
-    loadSopRuns();
+  const fetchSopRuns = useCallback(async () => {
+    const runs = await apiClient.getSopRuns({ ticket_id: ticketId });
+    return runs || [];
   }, [ticketId]);
+
+  const {
+    data: cachedSopRuns,
+    isLoading: sopRunsLoading,
+    error: sopRunsError,
+    refresh: refreshSopRuns,
+  } = useSWRData<SOPRun[]>(`sop-runs-${ticketId}`, fetchSopRuns);
+
+  const sopRuns = cachedSopRuns ?? [];
+  const [expandedRunId, setExpandedRunId] = useState<number | null>(null);
 
   return (
     <>
@@ -75,7 +68,7 @@ export const TicketSopRunsSection: React.FC<TicketSopRunsSectionProps> = ({ tick
               <span className="flex-1 min-w-0">Could not load SOP runs: {sopRunsError}</span>
               <button
                 type="button"
-                onClick={loadSopRuns}
+                onClick={refreshSopRuns}
                 className="min-h-[44px] px-3 font-bold text-primary"
               >
                 Retry
