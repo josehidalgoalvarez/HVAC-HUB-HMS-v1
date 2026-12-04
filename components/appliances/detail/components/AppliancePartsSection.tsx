@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import { Appliance } from '../../../../types';
 import type { Part } from '../../../../types/domain';
 import { getApplianceParts, ModelPartRow } from '../../../../utils/modelParts';
 import { apiClient } from '../../../../src/api/client';
-import { appCache } from '../../../../src/offline/cache';
+import { useSWRData } from '../../../../src/offline/useSWRData';
 import { SEED_PARTS } from '../../../parts/partsSeedData';
 import Button from '../../../ui/Button';
 
@@ -12,33 +12,19 @@ interface AppliancePartsSectionProps {
 }
 
 export const AppliancePartsSection: React.FC<AppliancePartsSectionProps> = ({ appliance }) => {
-  const [catalogParts, setCatalogParts] = useState<Part[] | null>(() => {
-    return appCache.getSync<Part[]>('parts') || (SEED_PARTS as unknown as Part[]);
-  });
-  const [loadingCatalog, setLoadingCatalog] = useState(false);
-
-  useEffect(() => {
-    let isMounted = true;
-    const fetchCatalog = async () => {
-      try {
-        setLoadingCatalog(true);
-        const parts = await apiClient.getParts();
-        if (isMounted && Array.isArray(parts) && parts.length > 0) {
-          setCatalogParts(parts as unknown as Part[]);
-          appCache.set('parts', parts);
-        }
-      } catch (err) {
-        console.warn('Failed to fetch parts catalog from API, using cached/seeded parts:', err);
-      } finally {
-        if (isMounted) setLoadingCatalog(false);
-      }
-    };
-
-    fetchCatalog();
-    return () => {
-      isMounted = false;
-    };
+  const fetchCatalog = useCallback(async () => {
+    const parts = await apiClient.getParts();
+    return Array.isArray(parts) && parts.length > 0
+      ? (parts as unknown as Part[])
+      : (SEED_PARTS as unknown as Part[]);
   }, []);
+
+  const {
+    data: cachedParts,
+    isLoading: loadingCatalog,
+  } = useSWRData<Part[]>('parts', fetchCatalog, { initialData: SEED_PARTS as unknown as Part[] });
+
+  const catalogParts = cachedParts ?? (SEED_PARTS as unknown as Part[]);
 
   const {
     verifiedParts,

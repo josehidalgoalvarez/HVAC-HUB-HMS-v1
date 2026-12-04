@@ -6,6 +6,7 @@ const sopViewPath = path.resolve('components/sops/SOPListView.tsx');
 const ticketViewPath = path.resolve('components/tickets/TicketListView.tsx');
 const sopRunsViewPath = path.resolve('components/tickets/detail/TicketSopRunsSection.tsx');
 const propDetailViewPath = path.resolve('components/properties/PropertyDetailView.tsx');
+const appliancePartsPath = path.resolve('components/appliances/detail/components/AppliancePartsSection.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -40,6 +41,7 @@ const sopSrc = fs.readFileSync(sopViewPath, 'utf8');
 const ticketSrc = fs.readFileSync(ticketViewPath, 'utf8');
 const sopRunsSrc = fs.readFileSync(sopRunsViewPath, 'utf8');
 const propDetailSrc = fs.readFileSync(propDetailViewPath, 'utf8');
+const appliancePartsSrc = fs.readFileSync(appliancePartsPath, 'utf8');
 
 check('1. SOPListView.tsx imports useSWRData from src/offline/useSWRData', () => {
   assert.ok(
@@ -146,7 +148,7 @@ check('14. TicketSopRunsSection.tsx error banner uses sopRunsError and Retry but
   assert.ok(/onClick=\{refreshSopRuns\}[\s\S]*?>\s*Retry\s*<\/button>/.test(sopRunsSrc), 'Expected Retry button onClick={refreshSopRuns}');
 });
 
-check('15. useSWRData< consumers across components/ number 3 while direct apiClient. files stay 38', () => {
+check('15. useSWRData< consumers across components/ is at least 3 while direct apiClient. files stay 38', () => {
   const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
   const files = roots.flatMap((r) => collectFiles(r));
   const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
@@ -184,11 +186,59 @@ check('19. PropertyDetailView.tsx has zero useEffect( occurrences (including Rea
   assert.equal(matches.length, 0, `Expected 0 useEffect( occurrences, found ${matches.length}`);
 });
 
-check('20. useSWRData< consumers across components/ number 4 while direct apiClient. files stay 38', () => {
+check('20. useSWRData< consumers across components/ is at least 4 while direct apiClient. files stay 38', () => {
   const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
   const files = roots.flatMap((r) => collectFiles(r));
   const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
-  assert.equal(swrConsumers.length, 4, `Expected 4 useSWRData< consumers, found ${swrConsumers.length}`);
+  assert.ok(swrConsumers.length >= 4, `Expected at least 4 useSWRData< consumers, found ${swrConsumers.length}`);
+  const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
+  assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
+});
+
+check('21. AppliancePartsSection.tsx imports useSWRData from src/offline/useSWRData', () => {
+  assert.ok(
+    /import\s*\{[^}]*\buseSWRData\b[^}]*\}\s*from\s*['"][^'"]*src\/offline\/useSWRData['"]/.test(appliancePartsSrc),
+    'Missing useSWRData import from src/offline/useSWRData'
+  );
+});
+
+check("22. AppliancePartsSection.tsx calls useSWRData<Part[]> with key 'parts' and initialData: SEED_PARTS", () => {
+  assert.ok(
+    /useSWRData<Part\[\]>\(\s*'parts'\s*,\s*\w+\s*,\s*\{\s*initialData:\s*SEED_PARTS\b/.test(appliancePartsSrc),
+    "Expected useSWRData<Part[]>('parts', ..., { initialData: SEED_PARTS ... })"
+  );
+});
+
+check('23. apiClient.getParts appears exactly once in AppliancePartsSection.tsx inside a useCallback fetcher with non-empty guard', () => {
+  const matches = appliancePartsSrc.match(/apiClient\.getParts/g) || [];
+  assert.equal(matches.length, 1, `Expected 1 apiClient.getParts, found ${matches.length}`);
+  assert.ok(
+    /useCallback\s*\([\s\S]*?apiClient\.getParts\(\)[\s\S]*?SEED_PARTS/.test(appliancePartsSrc),
+    'apiClient.getParts() must be inside a useCallback fetcher with SEED_PARTS fallback'
+  );
+});
+
+check('24. AppliancePartsSection.tsx has zero useEffect( calls and zero appCache references', () => {
+  const effects = appliancePartsSrc.match(/\buseEffect\s*\(/g) || [];
+  assert.equal(effects.length, 0, `Expected 0 useEffect( calls, found ${effects.length}`);
+  const caches = appliancePartsSrc.match(/\bappCache\b/g) || [];
+  assert.equal(caches.length, 0, `Expected 0 appCache references, found ${caches.length}`);
+});
+
+check('25. Write stays: apiClient.createManualBuyItem appears exactly once inside handleAddToBuyList with part_name/quantity/notes', () => {
+  const matches = appliancePartsSrc.match(/apiClient\.createManualBuyItem/g) || [];
+  assert.equal(matches.length, 1, `Expected 1 apiClient.createManualBuyItem, found ${matches.length}`);
+  assert.ok(
+    /handleAddToBuyList[\s\S]*?apiClient\.createManualBuyItem\(\{[\s\S]*?part_name:\s*partName[\s\S]*?quantity:\s*1[\s\S]*?notes:\s*notes/.test(appliancePartsSrc),
+    'Expected unchanged createManualBuyItem call shape inside handleAddToBuyList'
+  );
+});
+
+check('26. useSWRData< consumers across components/ number 5 while direct apiClient. files stay 38', () => {
+  const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
+  const files = roots.flatMap((r) => collectFiles(r));
+  const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
+  assert.equal(swrConsumers.length, 5, `Expected 5 useSWRData< consumers, found ${swrConsumers.length}`);
   const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
   assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
 });
