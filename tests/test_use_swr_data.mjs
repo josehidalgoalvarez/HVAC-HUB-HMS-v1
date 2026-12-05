@@ -14,6 +14,7 @@ const partsViewPath = path.resolve('components/parts/PartsView.tsx');
 const ticketDetailPath = path.resolve('components/tickets/TicketDetailView.tsx');
 const sopRunViewPath = path.resolve('components/sops/SOPRunView.tsx');
 const dayPlanViewPath = path.resolve('components/runsheets/DayPlanView.tsx');
+const stockpileInvPath = path.resolve('components/parts/StockpileInventoryView.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -772,11 +773,90 @@ check('68. DayPlanView.tsx renders error || actionError banner with setActionErr
   assert.ok(dayPlanSrc.includes('No day plan scheduled for {currentDate}'), 'EmptyState branch must stay verbatim');
 });
 
-check('69. useSWRData< consumers across components/ number 12 while direct apiClient. files stay 38', () => {
+check('69. useSWRData< consumers across components/ at least 12 while direct apiClient. files stay 38', () => {
   const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
   const files = roots.flatMap((r) => collectFiles(r));
   const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
-  assert.equal(swrConsumers.length, 12, `Expected 12 useSWRData< consumers, found ${swrConsumers.length}`);
+  assert.ok(swrConsumers.length >= 12, `Expected at least 12 useSWRData< consumers, found ${swrConsumers.length}`);
+  const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
+  assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
+});
+
+const stockpileInvSrc = fs.readFileSync(stockpileInvPath, 'utf8');
+
+check('70. StockpileInventoryView.tsx calls SIX useSWRData hooks with the specced keys/types and NO initialData', () => {
+  const hookCalls = stockpileInvSrc.match(/\buseSWRData\s*</g) || [];
+  assert.equal(hookCalls.length, 6, `Expected 6 useSWRData< calls, found ${hookCalls.length}`);
+  assert.ok(/useSWRData<Stockpile\[\]>\(\s*'stockpiles'\s*,\s*fetchStockpiles\s*\)/.test(stockpileInvSrc), 'Missing stockpiles hook');
+  assert.ok(/useSWRData<PartRecord\[\]>\(\s*'parts'\s*,\s*fetchParts\s*\)/.test(stockpileInvSrc), 'Missing parts hook');
+  assert.ok(/useSWRData<StockpilePartItem\[\]>\(\s*cacheKey\s*,\s*fetchItems\s*\)/.test(stockpileInvSrc), 'Missing cacheKey items hook');
+  assert.ok(/useSWRData<any\[\]>\(\s*appCacheKey\s*,\s*fetchAppliances\s*\)/.test(stockpileInvSrc), 'Missing appCacheKey appliances hook');
+  assert.ok(/useSWRData<EquipmentItem\[\]>\(\s*eqCacheKey\s*,\s*fetchEquipment\s*\)/.test(stockpileInvSrc), 'Missing eqCacheKey equipment hook');
+  assert.ok(/useSWRData<any\[\]>\(\s*historyCacheKey\s*,\s*fetchHistory\s*\)/.test(stockpileInvSrc), 'Missing historyCacheKey history hook');
+  assert.ok(!/\binitialData\b/.test(stockpileInvSrc), 'StockpileInventoryView must pass NO initialData');
+});
+
+check('71. StockpileInventoryView.tsx defines 6 useCallback fetchers (bare stockpiles/parts; [stockpileId] + Array.isArray guards on 3)', () => {
+  for (const fn of ['getStockpiles', 'getParts', 'getStockpileParts', 'getStockpileAppliances', 'getStockpileEquipment', 'getStockpileCountHistory']) {
+    const matches = stockpileInvSrc.match(new RegExp(`apiClient\\.${fn}\\b`, 'g')) || [];
+    assert.equal(matches.length, 1, `Expected 1 apiClient.${fn}, found ${matches.length}`);
+  }
+  assert.ok(/const\s+fetchStockpiles\s*=\s*useCallback\(\s*\(\)\s*=>\s*apiClient\.getStockpiles\(\)\s*,\s*\[\]\s*\)/.test(stockpileInvSrc), 'fetchStockpiles must be bare useCallback([])');
+  assert.ok(/const\s+fetchParts\s*=\s*useCallback\(\s*\(\)\s*=>\s*apiClient\.getParts\(\)\s*,\s*\[\]\s*\)/.test(stockpileInvSrc), 'fetchParts must be bare useCallback([])');
+  assert.ok(/const\s+fetchItems\s*=\s*useCallback\(\s*\(\)\s*=>\s*apiClient\.getStockpileParts\(stockpileId\)\s*,\s*\[stockpileId\]\s*\)/.test(stockpileInvSrc), 'fetchItems must be useCallback([stockpileId])');
+  assert.ok(/const\s+fetchAppliances\s*=\s*useCallback\(\s*async\s*\(\)\s*=>\s*\{\s*const\s+res\s*=\s*await\s+apiClient\.getStockpileAppliances\(stockpileId\);\s*return\s+Array\.isArray\(res\)\s*\?\s*res\s*:\s*null;\s*\}\s*,\s*\[stockpileId\]\s*\)/.test(stockpileInvSrc), 'fetchAppliances must guard Array.isArray(res) ? res : null');
+  assert.ok(/const\s+fetchEquipment\s*=\s*useCallback\(\s*async\s*\(\)\s*=>\s*\{\s*const\s+res\s*=\s*await\s+apiClient\.getStockpileEquipment\(stockpileId\);\s*return\s+Array\.isArray\(res\)\s*\?\s*res\s*:\s*null;\s*\}\s*,\s*\[stockpileId\]\s*\)/.test(stockpileInvSrc), 'fetchEquipment must guard Array.isArray(res) ? res : null');
+  assert.ok(/const\s+fetchHistory\s*=\s*useCallback\(\s*async\s*\(\)\s*=>\s*\{\s*const\s+res\s*=\s*await\s+apiClient\.getStockpileCountHistory\(stockpileId\);\s*return\s+Array\.isArray\(res\)\s*\?\s*res\s*:\s*null;\s*\}\s*,\s*\[stockpileId\]\s*\)/.test(stockpileInvSrc), 'fetchHistory must guard Array.isArray(res) ? res : null');
+});
+
+check('72. StockpileInventoryView.tsx has 0 useEffect(, 0 loadData, 0 hvachome:refresh, 0 appCache, stockpile memo, 12-way OR loading, refreshAll button+PullToRefresh', () => {
+  assert.equal((stockpileInvSrc.match(/\buseEffect\s*\(/g) || []).length, 0, 'Expected 0 useEffect( calls');
+  assert.equal((stockpileInvSrc.match(/\bloadData\b/g) || []).length, 0, 'Expected 0 loadData references');
+  assert.ok(!stockpileInvSrc.includes("window.addEventListener('hvachome:refresh'"), 'Manual hvachome:refresh listener must be deleted');
+  assert.equal((stockpileInvSrc.match(/\bappCache\b/g) || []).length, 0, 'Expected 0 appCache references');
+  assert.ok(/const\s+stockpile\s*=\s*useMemo\(\s*\(\)\s*=>\s*allStockpiles\??\.find\(s\s*=>\s*String\(s\.id\)\s*===\s*String\(stockpileId\)\)\s*\?\?\s*null\s*,\s*\[allStockpiles,\s*stockpileId\]\s*\)/.test(stockpileInvSrc), 'stockpile must be a useMemo over allStockpiles');
+  assert.ok(
+    /const\s+loading\s*=\s*stockpilesLoading\s*\|\|\s*stockpilesRevalidating\s*\|\|\s*partsLoading\s*\|\|\s*partsRevalidating\s*\|\|\s*itemsLoading\s*\|\|\s*itemsRevalidating\s*\|\|\s*appliancesLoading\s*\|\|\s*appliancesRevalidating\s*\|\|\s*equipmentLoading\s*\|\|\s*equipmentRevalidating\s*\|\|\s*historyLoading\s*\|\|\s*historyRevalidating\s*;/.test(stockpileInvSrc),
+    'loading must be the 12-way OR of all 6 isLoading + all 6 isRevalidating'
+  );
+  assert.ok(/onClick=\{refreshAll\}[\s\S]*?disabled=\{loading\}/.test(stockpileInvSrc), 'Refresh button must call refreshAll and disable on loading');
+  assert.ok(/<PullToRefresh\s+onRefresh=\{refreshAll\}>/.test(stockpileInvSrc), 'PullToRefresh onRefresh must call refreshAll');
+});
+
+check('73. StockpileInventoryView.tsx defines refreshAll over all 6 refreshes and calls await refreshAll() at all 10 handler sites', () => {
+  assert.ok(
+    /const\s+refreshAll\s*=\s*useCallback\(\s*async\s*\(\)\s*=>\s*\{\s*await\s+Promise\.all\(\[\s*refreshStockpiles\(\)\s*,\s*refreshParts\(\)\s*,\s*refreshItems\(\)\s*,\s*refreshAppliances\(\)\s*,\s*refreshEquipment\(\)\s*,\s*refreshHistory\(\)\s*,?\s*\]\);\s*\}/.test(stockpileInvSrc),
+    'refreshAll must Promise.all all 6 hook refresh functions'
+  );
+  const awaitRefreshCount = (stockpileInvSrc.match(/await\s+refreshAll\(\);/g) || []).length;
+  assert.equal(awaitRefreshCount, 10, `Expected 10 await refreshAll(); calls in handlers, found ${awaitRefreshCount}`);
+});
+
+check('74. StockpileInventoryView.tsx keeps all 8 writes once each with alert( catches and await refreshAll()', () => {
+  for (const fn of ['submitCountAudit', 'moveAppliance', 'createStoredAppliance', 'createEquipment', 'updateEquipment', 'deleteEquipment', 'updatePart', 'usePart']) {
+    const matches = stockpileInvSrc.match(new RegExp(`apiClient\\.${fn}\\b`, 'g')) || [];
+    assert.equal(matches.length, 1, `Expected 1 apiClient.${fn}, found ${matches.length}`);
+  }
+  assert.ok(/handleUsePartSuccess[\s\S]*?apiClient\.updatePart[\s\S]*?await\s+refreshAll\(\);[\s\S]*?apiClient\.usePart[\s\S]*?await\s+refreshAll\(\);/.test(stockpileInvSrc), 'handleUsePartSuccess restock and consume branches must await refreshAll()');
+  for (const msg of ['Failed to record count audit', 'Failed to update appliance disposition', 'Failed to update equipment status', 'Failed to delete equipment', 'Failed to update part stock']) {
+    assert.ok(stockpileInvSrc.includes(msg), `Missing alert error message: ${msg}`);
+  }
+});
+
+check('75. StockpileInventoryView.tsx preserves 2 EmptyStates, metrics, useFilteredList, modal props, and useSWRData import', () => {
+  assert.ok(/import\s*\{[^}]*\buseSWRData\b[^}]*\}\s*from\s*['"][^'"]*src\/offline\/useSWRData['"]/.test(stockpileInvSrc), 'Missing useSWRData import');
+  assert.equal((stockpileInvSrc.match(/<EmptyState\b/g) || []).length, 2, 'Expected 2 <EmptyState> blocks');
+  for (const sym of ['totalPartsCount', 'totalQuantityUnits', 'lowStockCount', 'tbdCount', 'auditedAllocationIds', 'neverCountedCount', 'lastCountDate', 'isCentralNode', 'useFilteredList']) {
+    assert.ok(stockpileInvSrc.includes(sym), `Missing preserved symbol: ${sym}`);
+  }
+  assert.ok(stockpileInvSrc.includes('parts={allParts}') && stockpileInvSrc.includes('stockpiles={allStockpiles}') && stockpileInvSrc.includes('auditEvents={auditHistory}'), 'Missing modal props');
+});
+
+check('76. useSWRData< consumers across components/ number 13 while direct apiClient. files stay 38', () => {
+  const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
+  const files = roots.flatMap((r) => collectFiles(r));
+  const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
+  assert.equal(swrConsumers.length, 13, `Expected 13 useSWRData< consumers, found ${swrConsumers.length}`);
   const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
   assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
 });

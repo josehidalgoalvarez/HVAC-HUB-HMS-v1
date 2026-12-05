@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import { apiClient } from '../../src/api/client';
-import { appCache } from '../../src/offline/cache';
+import { useSWRData } from '../../src/offline/useSWRData';
 import { PullToRefresh } from '../common/PullToRefresh';
 import { StockTransferModal } from './StockTransferModal';
 import { LogPartUseModal, type LogPartUseResult } from './LogPartUseModal';
@@ -29,14 +29,6 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
   onOpenProperty,
 }) => {
   const { properties, appliances } = useData();
-  const [stockpile, setStockpile] = useState<Stockpile | null>(null);
-  const [allStockpiles, setAllStockpiles] = useState<Stockpile[]>([]);
-  const [items, setItems] = useState<StockpilePartItem[]>([]);
-  const [allParts, setAllParts] = useState<PartRecord[]>([]);
-  const [storedAppliances, setStoredAppliances] = useState<any[]>([]);
-  const [equipmentList, setEquipmentList] = useState<EquipmentItem[]>([]);
-  const [auditHistory, setAuditHistory] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
   const [filterBelowMinOnly, setFilterBelowMinOnly] = useState(false);
   const [flashMsg, setFlashMsg] = useState<{ text: string; type: 'success' | 'warning' } | null>(null);
 
@@ -83,96 +75,81 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
   const eqCacheKey = `stockpile_equipment_${stockpileId}`;
   const historyCacheKey = `stockpile_history_${stockpileId}`;
 
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const [spRes, partsRes, stockRes, appRes, eqRes, histRes] = await Promise.allSettled([
-        apiClient.getStockpiles(),
-        apiClient.getParts(),
-        apiClient.getStockpileParts(stockpileId),
-        apiClient.getStockpileAppliances(stockpileId),
-        apiClient.getStockpileEquipment(stockpileId),
-        apiClient.getStockpileCountHistory(stockpileId),
-      ]);
+  const fetchStockpiles = useCallback(() => apiClient.getStockpiles(), []);
+  const fetchParts = useCallback(() => apiClient.getParts(), []);
+  const fetchItems = useCallback(() => apiClient.getStockpileParts(stockpileId), [stockpileId]);
+  const fetchAppliances = useCallback(async () => {
+    const res = await apiClient.getStockpileAppliances(stockpileId);
+    return Array.isArray(res) ? res : null;
+  }, [stockpileId]);
+  const fetchEquipment = useCallback(async () => {
+    const res = await apiClient.getStockpileEquipment(stockpileId);
+    return Array.isArray(res) ? res : null;
+  }, [stockpileId]);
+  const fetchHistory = useCallback(async () => {
+    const res = await apiClient.getStockpileCountHistory(stockpileId);
+    return Array.isArray(res) ? res : null;
+  }, [stockpileId]);
 
-      if (spRes.status === 'fulfilled' && spRes.value) {
-        setAllStockpiles(spRes.value);
-        const current = spRes.value.find(s => String(s.id) === String(stockpileId));
-        if (current) setStockpile(current);
-        appCache.set('stockpiles', spRes.value);
-      }
+  const {
+    data: stockpilesData,
+    isLoading: stockpilesLoading,
+    isRevalidating: stockpilesRevalidating,
+    refresh: refreshStockpiles,
+  } = useSWRData<Stockpile[]>('stockpiles', fetchStockpiles);
 
-      if (partsRes.status === 'fulfilled' && partsRes.value) {
-        setAllParts(partsRes.value);
-        appCache.set('parts', partsRes.value);
-      }
+  const {
+    data: partsData,
+    isLoading: partsLoading,
+    isRevalidating: partsRevalidating,
+    refresh: refreshParts,
+  } = useSWRData<PartRecord[]>('parts', fetchParts);
 
-      if (stockRes.status === 'fulfilled' && stockRes.value) {
-        setItems(stockRes.value);
-        appCache.set(cacheKey, stockRes.value);
-      }
+  const {
+    data: itemsData,
+    isLoading: itemsLoading,
+    isRevalidating: itemsRevalidating,
+    refresh: refreshItems,
+  } = useSWRData<StockpilePartItem[]>(cacheKey, fetchItems);
 
-      if (appRes.status === 'fulfilled' && Array.isArray(appRes.value)) {
-        setStoredAppliances(appRes.value);
-        appCache.set(appCacheKey, appRes.value);
-      }
+  const {
+    data: appliancesData,
+    isLoading: appliancesLoading,
+    isRevalidating: appliancesRevalidating,
+    refresh: refreshAppliances,
+  } = useSWRData<any[]>(appCacheKey, fetchAppliances);
 
-      if (eqRes.status === 'fulfilled' && Array.isArray(eqRes.value)) {
-        setEquipmentList(eqRes.value);
-        appCache.set(eqCacheKey, eqRes.value);
-      }
+  const {
+    data: equipmentData,
+    isLoading: equipmentLoading,
+    isRevalidating: equipmentRevalidating,
+    refresh: refreshEquipment,
+  } = useSWRData<EquipmentItem[]>(eqCacheKey, fetchEquipment);
 
-      if (histRes.status === 'fulfilled' && Array.isArray(histRes.value)) {
-        setAuditHistory(histRes.value);
-        appCache.set(historyCacheKey, histRes.value);
-      }
-    } catch (err) {
-      console.warn('Error loading stockpile inventory data:', err);
-    } finally {
-      setLoading(false);
-    }
-  }, [stockpileId, cacheKey, appCacheKey, eqCacheKey, historyCacheKey]);
+  const {
+    data: historyData,
+    isLoading: historyLoading,
+    isRevalidating: historyRevalidating,
+    refresh: refreshHistory,
+  } = useSWRData<any[]>(historyCacheKey, fetchHistory);
 
-  useEffect(() => {
-    // 1. Instant cache load
-    Promise.all([
-      appCache.get<Stockpile[]>('stockpiles'),
-      appCache.get<StockpilePartItem[]>(cacheKey),
-      appCache.get<PartRecord[]>('parts'),
-      appCache.get<any[]>(appCacheKey),
-      appCache.get<EquipmentItem[]>(eqCacheKey),
-      appCache.get<any[]>(historyCacheKey),
-    ]).then(([cachedStockpiles, cachedItems, cachedParts, cachedAppliances, cachedEquipment, cachedHistory]) => {
-      if (cachedStockpiles && cachedStockpiles.length > 0) {
-        setAllStockpiles(cachedStockpiles);
-        const current = cachedStockpiles.find(s => String(s.id) === String(stockpileId));
-        if (current) setStockpile(current);
-      }
-      if (cachedItems) {
-        setItems(cachedItems);
-      }
-      if (cachedParts) {
-        setAllParts(cachedParts);
-      }
-      if (cachedAppliances) {
-        setStoredAppliances(cachedAppliances);
-      }
-      if (cachedEquipment) {
-        setEquipmentList(cachedEquipment);
-      }
-      if (cachedHistory) {
-        setAuditHistory(cachedHistory);
-      }
-    });
+  const allStockpiles = stockpilesData ?? [];
+  const allParts = partsData ?? [];
+  const items = itemsData ?? [];
+  const storedAppliances = appliancesData ?? [];
+  const equipmentList = equipmentData ?? [];
+  const auditHistory = historyData ?? [];
 
-    // 2. Fresh fetch
-    loadData();
+  const stockpile = useMemo(
+    () => allStockpiles?.find(s => String(s.id) === String(stockpileId)) ?? null,
+    [allStockpiles, stockpileId]
+  );
 
-    // 3. Global refresh listener
-    const handleGlobalRefresh = () => loadData();
-    window.addEventListener('hvachome:refresh', handleGlobalRefresh);
-    return () => window.removeEventListener('hvachome:refresh', handleGlobalRefresh);
-  }, [stockpileId, loadData, cacheKey, appCacheKey, eqCacheKey, historyCacheKey]);
+  const loading = stockpilesLoading || stockpilesRevalidating || partsLoading || partsRevalidating || itemsLoading || itemsRevalidating || appliancesLoading || appliancesRevalidating || equipmentLoading || equipmentRevalidating || historyLoading || historyRevalidating;
+
+  const refreshAll = useCallback(async () => {
+    await Promise.all([refreshStockpiles(), refreshParts(), refreshItems(), refreshAppliances(), refreshEquipment(), refreshHistory()]);
+  }, [refreshStockpiles, refreshParts, refreshItems, refreshAppliances, refreshEquipment, refreshHistory]);
 
   const handleStartCountSession = () => {
     // Initialise countEntries empty (empty = not counted yet)
@@ -213,7 +190,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
       });
       setTimeout(() => setFlashMsg(null), 5000);
       setIsCountModalOpen(false);
-      await loadData();
+      await refreshAll();
     } catch (err: any) {
       alert(err.message || 'Failed to record count audit');
     } finally {
@@ -241,7 +218,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
       setMovingAppliance(null);
       setMoveNotes('');
       setMoveUnitId('');
-      await loadData();
+      await refreshAll();
     } catch (err: any) {
       alert(err.message || 'Failed to update appliance disposition');
     } finally {
@@ -284,7 +261,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
       setApplianceNotes('');
       setIsAddApplianceOpen(false);
 
-      await loadData();
+      await refreshAll();
     } catch (err: any) {
       setApplianceError(err.message || 'Failed to register stored appliance');
     } finally {
@@ -324,7 +301,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
       setEquipmentNotes('');
       setIsAddEquipmentOpen(false);
 
-      await loadData();
+      await refreshAll();
     } catch (err: any) {
       setEquipmentError(err.message || 'Failed to register equipment');
     } finally {
@@ -340,7 +317,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
         type: 'success',
       });
       setTimeout(() => setFlashMsg(null), 4000);
-      await loadData();
+      await refreshAll();
     } catch (err: any) {
       alert(err.message || 'Failed to update equipment status');
     }
@@ -357,7 +334,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
         type: 'success',
       });
       setTimeout(() => setFlashMsg(null), 4000);
-      await loadData();
+      await refreshAll();
     } catch (err: any) {
       alert(err.message || 'Failed to delete equipment');
     }
@@ -385,7 +362,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
           type: 'success',
         });
         setTimeout(() => setFlashMsg(null), 5000);
-        await loadData();
+        await refreshAll();
         return;
       }
 
@@ -408,7 +385,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
         });
       }
       setTimeout(() => setFlashMsg(null), 5000);
-      await loadData();
+      await refreshAll();
     } catch (err: any) {
       alert(err.message || 'Failed to update part stock');
     }
@@ -421,7 +398,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
       type: 'success',
     });
     setTimeout(() => setFlashMsg(null), 5000);
-    await loadData();
+    await refreshAll();
   };
 
   const handleAddPartSuccess = async (newPart: PartRecord) => {
@@ -431,7 +408,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
       type: 'success',
     });
     setTimeout(() => setFlashMsg(null), 5000);
-    await loadData();
+    await refreshAll();
   };
 
   // Convert StockpilePartItem to PartRecord for modals
@@ -529,7 +506,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
 
         <div className="flex items-center gap-1.5 shrink-0">
           <button
-            onClick={loadData}
+            onClick={refreshAll}
             disabled={loading}
             className="w-11 h-11 min-h-[44px] rounded-xl border border-gray-200 dark:border-gray-800 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-neutral-800 transition-colors active:scale-95"
             title="Refresh Inventory"
@@ -691,7 +668,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
       )}
 
       {/* Main Stock List or Honest Empty State */}
-      <PullToRefresh onRefresh={loadData}>
+      <PullToRefresh onRefresh={refreshAll}>
         {items.length === 0 ? (
           /* Honest Empty State for Location */
           <EmptyState
