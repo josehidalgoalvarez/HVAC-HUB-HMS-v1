@@ -11,6 +11,7 @@ const watchesViewPath = path.resolve('components/watches/WatchesView.tsx');
 const shoppingListPath = path.resolve('components/parts/ShoppingListSection.tsx');
 const insightsViewPath = path.resolve('components/insights/InsightsView.tsx');
 const partsViewPath = path.resolve('components/parts/PartsView.tsx');
+const ticketDetailPath = path.resolve('components/tickets/TicketDetailView.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -546,11 +547,80 @@ check('50. PartsView.tsx StockTransferModal and HarvestTransferModal onSuccess c
   );
 });
 
-check('51. useSWRData< consumers across components/ number 9 while direct apiClient. files stay 38', () => {
+check('51. useSWRData< consumers across components/ at least 9 while direct apiClient. files stay 38', () => {
   const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
   const files = roots.flatMap((r) => collectFiles(r));
   const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
-  assert.equal(swrConsumers.length, 9, `Expected 9 useSWRData< consumers, found ${swrConsumers.length}`);
+  assert.ok(swrConsumers.length >= 9, `Expected at least 9 useSWRData< consumers, found ${swrConsumers.length}`);
+  const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
+  assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
+});
+
+const ticketDetailSrc = fs.readFileSync(ticketDetailPath, 'utf8');
+
+check('52. TicketDetailView.tsx calls five useSWRData hooks with per-ticket keys', () => {
+  assert.ok(/useSWRData<Ticket\s*\|\s*null>\(\s*`ticket-\$\{ticketId\}`\s*,\s*fetchTicket\s*\)/.test(ticketDetailSrc), 'Missing ticket-${ticketId} useSWRData hook');
+  assert.ok(/useSWRData<Correction\[\]>\(\s*`ticket-corrections-\$\{ticketId\}`\s*,\s*fetchCorrections\s*\)/.test(ticketDetailSrc), 'Missing ticket-corrections-${ticketId} useSWRData hook');
+  assert.ok(/useSWRData<TicketTimelineEvent\[\]>\(\s*`ticket-timeline-\$\{ticketId\}`\s*,\s*fetchTimeline\s*\)/.test(ticketDetailSrc), 'Missing ticket-timeline-${ticketId} useSWRData hook');
+  assert.ok(/useSWRData<TicketVisit\[\]>\(\s*`ticket-visits-\$\{ticketId\}`\s*,\s*fetchVisits\s*\)/.test(ticketDetailSrc), 'Missing ticket-visits-${ticketId} useSWRData hook');
+  assert.ok(/useSWRData<TicketPart\[\]>\(\s*`ticket-parts-\$\{ticketId\}`\s*,\s*fetchParts\s*\)/.test(ticketDetailSrc), 'Missing ticket-parts-${ticketId} useSWRData hook');
+});
+
+check('53. TicketDetailView.tsx defines 5 [ticketId] useCallback fetchers (.catch(()=>[]) on timeline/visits/parts only, no catch on ticket/corrections)', () => {
+  for (const fn of ['getTicket', 'getTicketCorrections', 'getTicketTimeline', 'getTicketVisits', 'getTicketParts']) {
+    const matches = ticketDetailSrc.match(new RegExp(`apiClient\\.${fn}\\b`, 'g')) || [];
+    assert.equal(matches.length, 1, `Expected 1 apiClient.${fn}, found ${matches.length}`);
+  }
+  assert.ok(/const\s+fetchTicket\s*=\s*useCallback\(\s*\(\)\s*=>\s*apiClient\.getTicket\(ticketId\)\s*,\s*\[ticketId\]\s*\)/.test(ticketDetailSrc), 'fetchTicket must be useCallback with [ticketId] and NO catch');
+  assert.ok(/const\s+fetchCorrections\s*=\s*useCallback\(\s*\(\)\s*=>\s*apiClient\.getTicketCorrections\(ticketId\)\s*,\s*\[ticketId\]\s*\)/.test(ticketDetailSrc), 'fetchCorrections must be useCallback with [ticketId] and NO catch');
+  assert.ok(/const\s+fetchTimeline\s*=\s*useCallback\(\s*\(\)\s*=>\s*apiClient\.getTicketTimeline\(ticketId\)\.catch\(\(\)\s*=>\s*\[\]\)\s*,\s*\[ticketId\]\s*\)/.test(ticketDetailSrc), 'fetchTimeline must be useCallback with [ticketId] and .catch(() => [])');
+  assert.ok(/const\s+fetchVisits\s*=\s*useCallback\(\s*\(\)\s*=>\s*apiClient\.getTicketVisits\(ticketId\)\.catch\(\(\)\s*=>\s*\[\]\)\s*,\s*\[ticketId\]\s*\)/.test(ticketDetailSrc), 'fetchVisits must be useCallback with [ticketId] and .catch(() => [])');
+  assert.ok(/const\s+fetchParts\s*=\s*useCallback\(\s*\(\)\s*=>\s*apiClient\.getTicketParts\(ticketId\)\.catch\(\(\)\s*=>\s*\[\]\)\s*,\s*\[ticketId\]\s*\)/.test(ticketDetailSrc), 'fetchParts must be useCallback with [ticketId] and .catch(() => [])');
+});
+
+check('54. TicketDetailView.tsx has zero useEffect(, zero appCache, zero hvachome:refresh, zero loadTicketData, and refreshAll at all 8 call sites', () => {
+  assert.equal((ticketDetailSrc.match(/\buseEffect\s*\(/g) || []).length, 0, 'Expected 0 useEffect( calls');
+  assert.equal((ticketDetailSrc.match(/\bappCache\b/g) || []).length, 0, 'Expected 0 appCache references');
+  assert.ok(!ticketDetailSrc.includes("window.addEventListener('hvachome:refresh'"), 'Manual hvachome:refresh listener must not be present');
+  assert.equal((ticketDetailSrc.match(/\bloadTicketData\b/g) || []).length, 0, 'Expected 0 loadTicketData references');
+  assert.ok(
+    /const\s+refreshAll\s*=\s*useCallback\(\s*async\s*\(\)\s*=>\s*\{\s*await\s+Promise\.all\(\[\s*refreshTicket\(\)\s*,\s*refreshCorrections\(\)\s*,\s*refreshTimeline\(\)\s*,\s*refreshVisits\(\)\s*,\s*refreshParts\(\)\s*,?\s*\]\);\s*\}/.test(ticketDetailSrc),
+    'refreshAll must Promise.all all 5 hook refresh functions'
+  );
+  for (const prop of ['onPruned={refreshAll}', 'onChildCreated={refreshAll}', 'onSaved={refreshAll}']) {
+    assert.ok(ticketDetailSrc.includes(prop), `Expected ${prop} wired to refreshAll`);
+  }
+  const onSavedCount = (ticketDetailSrc.match(/onSaved=\{refreshAll\}/g) || []).length;
+  assert.equal(onSavedCount, 4, `Expected 4 modal onSaved={refreshAll} props, found ${onSavedCount}`);
+});
+
+check('55. TicketDetailView.tsx enforces isStale guard on spinner, 5-way OR isLoading (no isRevalidating), and first non-null error', () => {
+  assert.ok(/const\s+isStale\s*=\s*ticket\s*!==\s*null\s*&&\s*String\(ticket\.id\)\s*!==\s*String\(ticketId\)\s*;/.test(ticketDetailSrc), 'Missing isStale guard comparing String(ticket.id) !== String(ticketId)');
+  assert.ok(/if\s*\(\s*loading\s*\|\|\s*isStale\s*\)/.test(ticketDetailSrc), 'Spinner early return must be if (loading || isStale)');
+  assert.ok(/const\s+loading\s*=\s*ticketLoading\s*\|\|\s*correctionsLoading\s*\|\|\s*timelineLoading\s*\|\|\s*visitsLoading\s*\|\|\s*partsLoading\s*;/.test(ticketDetailSrc), 'loading must be 5-way OR of isLoading flags');
+  assert.ok(!/\bisRevalidating\b/.test(ticketDetailSrc), 'TicketDetailView must NOT wire isRevalidating into loading');
+  assert.ok(/const\s+error\s*=\s*ticketError\s*\|\|\s*correctionsError\s*\|\|\s*timelineError\s*\|\|\s*visitsError\s*\|\|\s*partsError\s*;/.test(ticketDetailSrc), 'error must be first non-null hook error');
+});
+
+check('56. TicketDetailView.tsx writes stay (markTicketPartArrived/unmarkTicketPartArrived + confirm + alert() + await refreshAll() + setTicket onTicketChange)', () => {
+  assert.equal((ticketDetailSrc.match(/apiClient\.markTicketPartArrived\b/g) || []).length, 1, 'Expected 1 apiClient.markTicketPartArrived');
+  assert.equal((ticketDetailSrc.match(/apiClient\.unmarkTicketPartArrived\b/g) || []).length, 1, 'Expected 1 apiClient.unmarkTicketPartArrived');
+  assert.ok(
+    /handleMarkPartArrived[\s\S]*?window\.confirm\([\s\S]*?await\s+apiClient\.markTicketPartArrived\(part\.id\);\s*await\s+refreshAll\(\);[\s\S]*?alert\(err\s+instanceof\s+Error\s*\?\s*err\.message\s*:\s*'Failed to mark part arrived'\);/.test(ticketDetailSrc),
+    'handleMarkPartArrived must preserve window.confirm, markTicketPartArrived, await refreshAll(), and alert('
+  );
+  assert.ok(
+    /handleUndoPartArrived[\s\S]*?await\s+apiClient\.unmarkTicketPartArrived\(part\.id\);\s*await\s+refreshAll\(\);[\s\S]*?alert\(err\s+instanceof\s+Error\s*\?\s*err\.message\s*:\s*`Failed to undo arrival for \$\{partName\}`\);/.test(ticketDetailSrc),
+    'handleUndoPartArrived must preserve unmarkTicketPartArrived, await refreshAll(), and alert('
+  );
+  assert.ok(/setData:\s*setTicket\b/.test(ticketDetailSrc) && /onTicketChange=\{\(next\)\s*=>\s*setTicket\(next\)\}/.test(ticketDetailSrc), 'Ticket hook setData: setTicket must stay wired to onTicketChange');
+});
+
+check('57. useSWRData< consumers across components/ number 10 while direct apiClient. files stay 38', () => {
+  const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
+  const files = roots.flatMap((r) => collectFiles(r));
+  const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
+  assert.equal(swrConsumers.length, 10, `Expected 10 useSWRData< consumers, found ${swrConsumers.length}`);
   const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
   assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
 });

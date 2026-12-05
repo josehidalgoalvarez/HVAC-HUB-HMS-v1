@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { apiClient } from '../../src/api/client';
+import { useSWRData } from '../../src/offline/useSWRData';
 import { useData } from '../../hooks/useData';
 import { useModalState } from '../../hooks/useModalState';
 import { Modal } from '../ui/Modal';
@@ -47,16 +48,6 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
   onOpenTicket,
   onRunSop,
 }) => {
-  const [ticket, setTicket] = useState<Ticket | null>(null);
-  const [corrections, setCorrections] = useState<Correction[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  // Field Workflow State (Timeline, Visits, Parts)
-  const [timeline, setTimeline] = useState<TicketTimelineEvent[]>([]);
-  const [visits, setVisits] = useState<TicketVisit[]>([]);
-  const [parts, setParts] = useState<TicketPart[]>([]);
-
   // Log Visit Modal State
   const visitModal = useModalState();
 
@@ -76,43 +67,60 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
 
   // Sighting Stamp State
 
+  const fetchTicket = useCallback(() => apiClient.getTicket(ticketId), [ticketId]);
+  const fetchCorrections = useCallback(() => apiClient.getTicketCorrections(ticketId), [ticketId]);
+  const fetchTimeline = useCallback(() => apiClient.getTicketTimeline(ticketId).catch(() => []), [ticketId]);
+  const fetchVisits = useCallback(() => apiClient.getTicketVisits(ticketId).catch(() => []), [ticketId]);
+  const fetchParts = useCallback(() => apiClient.getTicketParts(ticketId).catch(() => []), [ticketId]);
 
-  const loadTicketData = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [tData, cData, tlData, vData, pData] = await Promise.all([
-        apiClient.getTicket(ticketId),
-        apiClient.getTicketCorrections(ticketId),
-        apiClient.getTicketTimeline(ticketId).catch(() => []),
-        apiClient.getTicketVisits(ticketId).catch(() => []),
-        apiClient.getTicketParts(ticketId).catch(() => []),
-      ]);
-      setTicket(tData);
-      setCorrections(cData || []);
-      setTimeline(tlData || []);
-      setVisits(vData || []);
-      setParts(pData || []);
-      const exposure = (tData?.work_exposure || (tData?.exterior_work ? 'exterior' : 'indoor')) as 'indoor' | 'exterior' | 'exterior_ladder';
-      if (exposure === 'exterior' || exposure === 'exterior_ladder') {
-        const scheduledDate = tData?.scheduled_date || (tData?.scheduled_at ? tData.scheduled_at.slice(0, 10) : undefined);
-      } else {
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to load ticket details';
-      setError(msg);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const {
+    data: ticket,
+    setData: setTicket,
+    isLoading: ticketLoading,
+    error: ticketError,
+    refresh: refreshTicket,
+  } = useSWRData<Ticket | null>(`ticket-${ticketId}`, fetchTicket);
 
-  useEffect(() => {
-    loadTicketData();
-  }, [ticketId]);
+  const {
+    data: correctionsData,
+    isLoading: correctionsLoading,
+    error: correctionsError,
+    refresh: refreshCorrections,
+  } = useSWRData<Correction[]>(`ticket-corrections-${ticketId}`, fetchCorrections);
 
+  const {
+    data: timelineData,
+    isLoading: timelineLoading,
+    error: timelineError,
+    refresh: refreshTimeline,
+  } = useSWRData<TicketTimelineEvent[]>(`ticket-timeline-${ticketId}`, fetchTimeline);
 
-  useEffect(() => {
-  }, [ticketId]);
+  const {
+    data: visitsData,
+    isLoading: visitsLoading,
+    error: visitsError,
+    refresh: refreshVisits,
+  } = useSWRData<TicketVisit[]>(`ticket-visits-${ticketId}`, fetchVisits);
+
+  const {
+    data: partsData,
+    isLoading: partsLoading,
+    error: partsError,
+    refresh: refreshParts,
+  } = useSWRData<TicketPart[]>(`ticket-parts-${ticketId}`, fetchParts);
+
+  const corrections = correctionsData ?? [];
+  const timeline = timelineData ?? [];
+  const visits = visitsData ?? [];
+  const parts = partsData ?? [];
+
+  const loading = ticketLoading || correctionsLoading || timelineLoading || visitsLoading || partsLoading;
+  const error = ticketError || correctionsError || timelineError || visitsError || partsError;
+  const isStale = ticket !== null && String(ticket.id) !== String(ticketId);
+
+  const refreshAll = useCallback(async () => {
+    await Promise.all([refreshTicket(), refreshCorrections(), refreshTimeline(), refreshVisits(), refreshParts()]);
+  }, [refreshTicket, refreshCorrections, refreshTimeline, refreshVisits, refreshParts]);
 
 
 
@@ -127,7 +135,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
 
     try {
       await apiClient.markTicketPartArrived(part.id);
-      await loadTicketData();
+      await refreshAll();
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Failed to mark part arrived');
     }
@@ -138,7 +146,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
     const partName = part.part_name || 'Part';
     try {
       await apiClient.unmarkTicketPartArrived(part.id);
-      await loadTicketData();
+      await refreshAll();
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : `Failed to undo arrival for ${partName}`);
     }
@@ -175,7 +183,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
     return getUnitAppliances(matchedUnit);
   }, [matchedUnit, getUnitAppliances]);
 
-  if (loading) {
+  if (loading || isStale) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3 text-gray-500">
         <span aria-hidden="true" className="material-symbols-outlined text-4xl animate-spin text-primary">sync</span>
@@ -225,7 +233,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
         onLogVisit={visitModal.open}
         onOrderPart={orderPartModal.open}
         onIdentify={identifyModal.open}
-        onPruned={loadTicketData}
+        onPruned={refreshAll}
       />
       {/* Primary Details Card */}
       <div className="bg-white dark:bg-card-dark rounded-2xl p-4 border border-gray-100 dark:border-gray-800 space-y-3 shadow-sm">
@@ -326,7 +334,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
       <TicketSopRunsSection ticketId={ticketId} onRunSop={onRunSop} />
       <TicketTimelineSection events={timeline} />
 
-      <TicketSubJobsSection ticket={ticket} onOpenTicket={onOpenTicket} onChildCreated={loadTicketData} />
+      <TicketSubJobsSection ticket={ticket} onOpenTicket={onOpenTicket} onChildCreated={refreshAll} />
 
       <TicketRelatedSection
         ticketId={ticketId}
@@ -341,10 +349,10 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
       <TicketCorrectionsSection corrections={corrections} />
 
       {/* Edit Field Modal */}
-      <TicketEditModal ticket={ticket} unitAppliances={unitAppliances} open={editModal.isOpen} onClose={editModal.close} onSaved={loadTicketData} />
-      <TicketVisitModal ticketId={ticketId} noticeNeeded={ticket.notice_needed} noticeSentAt={ticket.notice_sent_at} open={visitModal.isOpen} onClose={visitModal.close} onSaved={loadTicketData} />
-      <TicketOrderPartModal ticketId={ticketId} open={orderPartModal.isOpen} onClose={orderPartModal.close} onSaved={loadTicketData} />
-      <TicketIdentifyModal ticketId={ticketId} open={identifyModal.isOpen} onClose={identifyModal.close} onSaved={loadTicketData} />
+      <TicketEditModal ticket={ticket} unitAppliances={unitAppliances} open={editModal.isOpen} onClose={editModal.close} onSaved={refreshAll} />
+      <TicketVisitModal ticketId={ticketId} noticeNeeded={ticket.notice_needed} noticeSentAt={ticket.notice_sent_at} open={visitModal.isOpen} onClose={visitModal.close} onSaved={refreshAll} />
+      <TicketOrderPartModal ticketId={ticketId} open={orderPartModal.isOpen} onClose={orderPartModal.close} onSaved={refreshAll} />
+      <TicketIdentifyModal ticketId={ticketId} open={identifyModal.isOpen} onClose={identifyModal.close} onSaved={refreshAll} />
 
       {/* Add Child Ticket Modal */}
 
