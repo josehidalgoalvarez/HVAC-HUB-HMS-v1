@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { apiClient } from '../../src/api/client';
 import { appCache } from '../../src/offline/cache';
+import { useSWRData } from '../../src/offline/useSWRData';
 import { SEED_SOPS } from '../../sop_constants';
 import type { SOP, SOPRun, SOPRunStep, SOPStep, Ticket } from '../../types/domain';
 import { TextInput } from '../common/FormFields';
@@ -52,14 +53,10 @@ export const SOPRunView: React.FC<SOPRunViewProps> = ({
   onBack,
   onRunFinished,
 }) => {
-  const [sop, setSop] = useState<SOP | null>(null);
-  const [ticket, setTicket] = useState<Ticket | null>(null);
-  const [loading, setLoading] = useState(true);
   const [stage, setStage] = useState<RunStage>('pre_check');
 
   // Pre-check gate states
   const [acknowledgedGates, setAcknowledgedGates] = useState<Record<string, boolean>>({});
-  const [weatherWarnings, setWeatherWarnings] = useState<string[]>([]);
   const [technician, setTechnician] = useState('Jose (Tech)');
 
   // Run execution states
@@ -77,73 +74,92 @@ export const SOPRunView: React.FC<SOPRunViewProps> = ({
   // One phase open at a time. During the run the open phase follows the current step; in review the technician picks.
   const [openPhase, setOpenPhase] = useState<string | null>(null);
   const [reviewOpenPhase, setReviewOpenPhase] = useState<string | null>(null);
+
+  // Hook 1: SOP with API -> cache -> seeds fallback chain
+  const fetchSop = useCallback(async (): Promise<SOP | null> => {
+    let foundSop: SOP | null = null;
+    try {
+      foundSop = await apiClient.getSop(sopId);
+    } catch {
+      const cached = (await appCache.get<SOP[]>('sops')) || SEED_SOPS;
+      foundSop = cached.find((s) => s.id === sopId) || null;
+    }
+    if (!foundSop) {
+      foundSop = SEED_SOPS.find((s) => s.id === sopId) || null;
+    }
+    return foundSop;
+  }, [sopId]);
+
+  const { data: sopData, isLoading: sopLoading } = useSWRData<SOP | null>(
+    `sop-${sopId}`,
+    fetchSop,
+    { initialData: SEED_SOPS.find((s) => s.id === sopId) ?? null }
+  );
+  const sop = sopData ?? null;
+
+  // Hook 2: Optional linked ticket (shares TicketDetailView key, swallows failures to null)
+  const fetchTicket = useCallback(async (): Promise<Ticket | null> => {
+    if (!ticketId) return null;
+    try {
+      return await apiClient.getTicket(Number(ticketId));
+    } catch {
+      return null;
+    }
+  }, [ticketId]);
+
+  const { data: ticketData, isLoading: ticketLoading } = useSWRData<Ticket | null>(
+    `ticket-${ticketId ?? 'none'}`,
+    fetchTicket
+  );
+  const ticket = ticketData ?? null;
+
+  // Staleness guards across prop transitions
+  const sopStale = sop !== null && sop.id !== sopId;
+  const ticketStale = ticketId != null && ticket !== null && String(ticket.id) !== String(ticketId);
+  const currentTicket = ticketId != null && ticket !== null && String(ticket.id) === String(ticketId) ? ticket : null;
+
+  // Hook 3: Rain check keyed by its inputs
+  const ticketExposure = currentTicket?.work_exposure ?? 'pending';
+  const sopExposure = sop?.weather_exposure ?? 'pending';
+  const fetchRainExpected = useCallback(async (): Promise<boolean> => {
+    if (!ticketId || !currentTicket) return false;
+    const tExp = currentTicket.work_exposure || 'indoor';
+    const sExp = sop?.weather_exposure;
+    if (tExp === 'indoor' && (!sExp || sExp === 'indoor')) return false;
+    try {
+      return await apiClient.checkRainExpected();
+    } catch {
+      return false;
+    }
+  }, [ticketId, currentTicket, sop]);
+
+  const { data: rainData, isLoading: rainLoading } = useSWRData<boolean>(
+    `rain-expected-${ticketId ?? 'none'}-${ticketExposure}-${sopExposure}`,
+    fetchRainExpected
+  );
+  const rainExpected = rainData ?? false;
+
+  const loading = sopLoading || ticketLoading || rainLoading;
+
+  // Derived weather & exposure warnings
+  const weatherWarnings = useMemo(() => {
+    if (!ticketId || !currentTicket) return [];
+    const warnings: string[] = [];
+    const ticketExposure = currentTicket.work_exposure || 'indoor';
+    const sopExposure = sop?.weather_exposure;
+    if (sopExposure && sopExposure !== 'indoor' && ticketExposure === 'indoor') {
+      warnings.push(`Ticket is classified as '${ticketExposure}', but this SOP involves '${sopExposure.replace('_', ' ')}'. Ensure site safety.`);
+    }
+    if ((ticketExposure !== 'indoor' || (sopExposure && sopExposure !== 'indoor')) && rainExpected) {
+      warnings.push('Rain is forecast for today. Exterior work or ladder usage may present electrical or slip hazards.');
+    }
+    return warnings;
+  }, [ticketId, currentTicket, sop, rainExpected]);
+
   const currentStepPhase = sop?.steps?.[currentStepIdx]?.phase ?? null;
   useEffect(() => {
     setOpenPhase(currentStepPhase);
   }, [currentStepPhase]);
-
-  // Load SOP and optional ticket
-  useEffect(() => {
-    const loadData = async () => {
-      try {
-        setLoading(true);
-
-        // Fetch SOP
-        let foundSop: SOP | null = null;
-        try {
-          foundSop = await apiClient.getSop(sopId);
-        } catch {
-          const cached = (await appCache.get<SOP[]>('sops')) || SEED_SOPS;
-          foundSop = cached.find((s) => s.id === sopId) || null;
-        }
-
-        if (!foundSop) {
-          foundSop = SEED_SOPS.find((s) => s.id === sopId) || null;
-        }
-        setSop(foundSop);
-
-        // Fetch Ticket if linked
-        if (ticketId) {
-          try {
-            const t = await apiClient.getTicket(Number(ticketId));
-            setTicket(t);
-
-            // Weather exposure mismatch check
-            const warnings: string[] = [];
-            const ticketExposure = t.work_exposure || 'indoor';
-            const sopExposure = foundSop?.weather_exposure;
-
-            if (sopExposure && sopExposure !== 'indoor' && ticketExposure === 'indoor') {
-              warnings.push(
-                `Ticket is classified as '${ticketExposure}', but this SOP involves '${sopExposure.replace('_', ' ')}'. Ensure site safety.`
-              );
-            }
-
-            // Check rain forecast for outdoor jobs
-            if (ticketExposure !== 'indoor' || (sopExposure && sopExposure !== 'indoor')) {
-              try {
-                const isRaining = await apiClient.checkRainExpected();
-                if (isRaining) {
-                  warnings.push(
-                    'Rain is forecast for today. Exterior work or ladder usage may present electrical or slip hazards.'
-                  );
-                }
-              } catch {
-                // Ignore rain check failure
-              }
-            }
-            setWeatherWarnings(warnings);
-          } catch {
-            // Non-fatal if ticket fetch fails
-          }
-        }
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadData();
-  }, [sopId, ticketId]);
 
   // Total timer ticker during active run
   useEffect(() => {
@@ -169,7 +185,7 @@ export const SOPRunView: React.FC<SOPRunViewProps> = ({
     return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
-  if (loading || !sop) {
+  if (loading || !sop || sopStale || ticketStale) {
     return (
       <div className="max-w-2xl mx-auto p-8 text-center text-xs text-gray-400">
         Loading SOP run environment...
@@ -336,9 +352,9 @@ export const SOPRunView: React.FC<SOPRunViewProps> = ({
                 TODO-verify Shell
               </span>
             )}
-            {ticket && (
+            {currentTicket && (
               <span className="px-2 py-0.5 text-xs font-bold rounded-md bg-primary/10 text-primary border border-primary/20">
-                Ticket #{ticket.id} {ticket.wo_number ? `(${ticket.wo_number})` : ''}
+                Ticket #{currentTicket.id} {currentTicket.wo_number ? `(${currentTicket.wo_number})` : ''}
               </span>
             )}
           </div>

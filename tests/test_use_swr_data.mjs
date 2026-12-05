@@ -12,6 +12,7 @@ const shoppingListPath = path.resolve('components/parts/ShoppingListSection.tsx'
 const insightsViewPath = path.resolve('components/insights/InsightsView.tsx');
 const partsViewPath = path.resolve('components/parts/PartsView.tsx');
 const ticketDetailPath = path.resolve('components/tickets/TicketDetailView.tsx');
+const sopRunViewPath = path.resolve('components/sops/SOPRunView.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -616,11 +617,86 @@ check('56. TicketDetailView.tsx writes stay (markTicketPartArrived/unmarkTicketP
   assert.ok(/setData:\s*setTicket\b/.test(ticketDetailSrc) && /onTicketChange=\{\(next\)\s*=>\s*setTicket\(next\)\}/.test(ticketDetailSrc), 'Ticket hook setData: setTicket must stay wired to onTicketChange');
 });
 
-check('57. useSWRData< consumers across components/ number 10 while direct apiClient. files stay 38', () => {
+check('57. useSWRData< consumers across components/ at least 10 while direct apiClient. files stay 38', () => {
   const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
   const files = roots.flatMap((r) => collectFiles(r));
   const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
-  assert.equal(swrConsumers.length, 10, `Expected 10 useSWRData< consumers, found ${swrConsumers.length}`);
+  assert.ok(swrConsumers.length >= 10, `Expected at least 10 useSWRData< consumers, found ${swrConsumers.length}`);
+  const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
+  assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
+});
+
+const sopRunSrc = fs.readFileSync(sopRunViewPath, 'utf8');
+
+check('58. SOPRunView.tsx calls three useSWRData hooks (sop-${sopId} with initialData, ticket-${ticketId ?? none}, rain-expected-...)', () => {
+  assert.ok(
+    /useSWRData<SOP\s*\|\s*null>\(\s*`sop-\$\{sopId\}`\s*,\s*fetchSop\s*,\s*\{\s*initialData:\s*SEED_SOPS\.find\(\(s\)\s*=>\s*s\.id\s*===\s*sopId\)\s*\?\?\s*null\s*,?\s*\}\s*\)/.test(sopRunSrc),
+    'Missing sop-${sopId} useSWRData hook with SEED_SOPS initialData'
+  );
+  assert.ok(
+    /useSWRData<Ticket\s*\|\s*null>\(\s*`ticket-\$\{ticketId\s*\?\?\s*'none'\}`\s*,\s*fetchTicket\s*\)/.test(sopRunSrc),
+    "Missing ticket-${ticketId ?? 'none'} useSWRData hook"
+  );
+  assert.ok(
+    /useSWRData<boolean>\(\s*`rain-expected-\$\{ticketId\s*\?\?\s*'none'\}-\$\{ticketExposure\}-\$\{sopExposure\}`\s*,\s*fetchRainExpected\s*\)/.test(sopRunSrc),
+    'Missing exposure-keyed rain-expected useSWRData hook'
+  );
+});
+
+check('59. SOPRunView.tsx defines fetchSop, fetchTicket, fetchRainExpected useCallbacks and calls each of 4 apiClient methods once', () => {
+  for (const fn of ['getSop', 'getTicket', 'checkRainExpected', 'recordSopRun']) {
+    const matches = sopRunSrc.match(new RegExp(`apiClient\\.${fn}\\b`, 'g')) || [];
+    assert.equal(matches.length, 1, `Expected 1 apiClient.${fn}, found ${matches.length}`);
+  }
+  assert.ok(
+    /const\s+fetchSop\s*=\s*useCallback\(\s*async\s*\(\):\s*Promise<SOP\s*\|\s*null>\s*=>\s*\{[\s\S]*?apiClient\.getSop\(sopId\)[\s\S]*?appCache\.get<SOP\[\]>\('sops'\)[\s\S]*?if\s*\(!foundSop\)\s*\{\s*foundSop\s*=\s*SEED_SOPS\.find\(\(s\)\s*=>\s*s\.id\s*===\s*sopId\)\s*\|\|\s*null;\s*\}[\s\S]*?return\s+foundSop;\s*\},\s*\[sopId\]\s*\)/.test(sopRunSrc),
+    'fetchSop must carry API -> appCache.get(\'sops\') -> SEED_SOPS chain + if (!foundSop) fallback'
+  );
+  assert.ok(
+    /const\s+fetchTicket\s*=\s*useCallback\(\s*async\s*\(\):\s*Promise<Ticket\s*\|\s*null>\s*=>\s*\{\s*if\s*\(!ticketId\)\s*return\s+null;[\s\S]*?apiClient\.getTicket\(Number\(ticketId\)\)[\s\S]*?catch\s*\{\s*return\s+null;\s*\}\s*\},\s*\[ticketId\]\s*\)/.test(sopRunSrc),
+    'fetchTicket must return null when !ticketId and catch to null'
+  );
+  assert.ok(
+    /const\s+fetchRainExpected\s*=\s*useCallback\(\s*async\s*\(\):\s*Promise<boolean>\s*=>\s*\{\s*if\s*\(!ticketId\s*\|\|\s*!currentTicket\)\s*return\s+false;[\s\S]*?if\s*\(tExp\s*===\s*'indoor'\s*&&\s*\(!sExp\s*\|\|\s*sExp\s*===\s*'indoor'\)\)\s*return\s+false;[\s\S]*?apiClient\.checkRainExpected\(\)[\s\S]*?catch\s*\{\s*return\s+false;\s*\}\s*\},\s*\[ticketId,\s*currentTicket,\s*sop\]\s*\)/.test(sopRunSrc),
+    'fetchRainExpected must guard !ticketId || !currentTicket and indoor/indoor, and catch to false'
+  );
+});
+
+check('60. SOPRunView.tsx keeps 2 useEffect( calls, zero loadData, zero hvachome:refresh, appCache only in import+fetchSop, and weatherWarnings useMemo', () => {
+  assert.equal((sopRunSrc.match(/\buseEffect\s*\(/g) || []).length, 2, 'Expected exactly 2 useEffect( calls');
+  assert.equal((sopRunSrc.match(/\bloadData\b/g) || []).length, 0, 'Expected 0 loadData references');
+  assert.ok(!sopRunSrc.includes("window.addEventListener('hvachome:refresh'"), 'Manual hvachome:refresh listener must not be present');
+  assert.equal((sopRunSrc.match(/\bappCache\b/g) || []).length, 2, 'appCache must appear only in import and inside fetchSop');
+  assert.ok(
+    /const\s+weatherWarnings\s*=\s*useMemo\(\(\)\s*=>\s*\{[\s\S]*?Ticket is classified as '\$\{ticketExposure\}', but this SOP involves '\$\{sopExposure\.replace\('_', ' '\)\}'\. Ensure site safety\.[\s\S]*?Rain is forecast for today\. Exterior work or ladder usage may present electrical or slip hazards\.[\s\S]*?\},\s*\[ticketId,\s*currentTicket,\s*sop,\s*rainExpected\]\s*\)/.test(sopRunSrc),
+    'weatherWarnings must be a useMemo over (ticketId, currentTicket, sop, rainExpected) with both warning strings verbatim'
+  );
+});
+
+check('61. SOPRunView.tsx enforces sopStale/ticketStale/currentTicket guards, 3-way OR isLoading (no isRevalidating), and currentTicket chip', () => {
+  assert.ok(/const\s+sopStale\s*=\s*sop\s*!==\s*null\s*&&\s*sop\.id\s*!==\s*sopId\s*;/.test(sopRunSrc), 'Missing sopStale guard');
+  assert.ok(/const\s+ticketStale\s*=\s*ticketId\s*!=\s*null\s*&&\s*ticket\s*!==\s*null\s*&&\s*String\(ticket\.id\)\s*!==\s*String\(ticketId\)\s*;/.test(sopRunSrc), 'Missing ticketStale guard');
+  assert.ok(/const\s+currentTicket\s*=\s*ticketId\s*!=\s*null\s*&&\s*ticket\s*!==\s*null\s*&&\s*String\(ticket\.id\)\s*===\s*String\(ticketId\)\s*\?\s*ticket\s*:\s*null\s*;/.test(sopRunSrc), 'Missing currentTicket derivation');
+  assert.ok(/if\s*\(\s*loading\s*\|\|\s*!sop\s*\|\|\s*sopStale\s*\|\|\s*ticketStale\s*\)/.test(sopRunSrc), 'Loading gate must be if (loading || !sop || sopStale || ticketStale)');
+  assert.ok(/const\s+loading\s*=\s*sopLoading\s*\|\|\s*ticketLoading\s*\|\|\s*rainLoading\s*;/.test(sopRunSrc), 'loading must be 3-way OR of isLoading flags');
+  assert.ok(!/\bisRevalidating\b/.test(sopRunSrc), 'SOPRunView must NOT wire isRevalidating into loading');
+  assert.ok(sopRunSrc.includes('{currentTicket && (') && sopRunSrc.includes('Ticket #{currentTicket.id}') && !sopRunSrc.includes('Ticket #{ticket.id}'), 'Ticket # chip must render from currentTicket (not raw ticket)');
+});
+
+check('62. SOPRunView.tsx write stays: recordSopRun inside handleSubmitRun -> onRunFinished(result) with weatherWarnings memo and useSWRData import', () => {
+  assert.ok(/import\s*\{[^}]*\buseSWRData\b[^}]*\}\s*from\s*['"][^'"]*src\/offline\/useSWRData['"]/.test(sopRunSrc), 'Missing useSWRData import');
+  assert.equal((sopRunSrc.match(/apiClient\.recordSopRun\b/g) || []).length, 1, 'Expected 1 apiClient.recordSopRun');
+  assert.ok(
+    /handleSubmitRun[\s\S]*?weather_warnings:\s*weatherWarnings[\s\S]*?const\s+result\s*=\s*await\s+apiClient\.recordSopRun\(payload\);\s*onRunFinished\(result\);[\s\S]*?setSubmissionError[\s\S]*?finally\s*\{\s*setIsSubmitting\(false\);/.test(sopRunSrc),
+    'handleSubmitRun must preserve payload, recordSopRun, onRunFinished(result), isSubmitting, and submissionError'
+  );
+});
+
+check('63. useSWRData< consumers across components/ number 11 while direct apiClient. files stay 38', () => {
+  const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
+  const files = roots.flatMap((r) => collectFiles(r));
+  const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
+  assert.equal(swrConsumers.length, 11, `Expected 11 useSWRData< consumers, found ${swrConsumers.length}`);
   const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
   assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
 });
