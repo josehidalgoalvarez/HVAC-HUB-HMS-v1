@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import { apiClient } from '../../src/api/client';
 import { appCache } from '../../src/offline/cache';
+import { useSWRData } from '../../src/offline/useSWRData';
 import { PullToRefresh } from '../common/PullToRefresh';
 import { EmptyState } from '../common/EmptyState';
 import { LoadingState } from '../common/LoadingState';
@@ -25,11 +26,8 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
   const [currentDate, setCurrentDate] = useState<string>(
     new Date().toISOString().split('T')[0]
   );
-  const [activeRunSheet, setActiveRunSheet] = useState<RunSheet | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [isUpdated, setIsUpdated] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Modals
   const [isBatchBuilderOpen, setIsBatchBuilderOpen] = useState(false);
@@ -54,47 +52,22 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
     }
   };
 
-  const loadDayPlan = async (date: string) => {
-    const cacheKey = `runsheet_${date}`;
-    try {
-      // 1. Instant check from cache if not already set
-      const cached = await appCache.get<RunSheet>(cacheKey);
-      if (cached) {
-        setActiveRunSheet(cached);
-        setLoading(false);
-      }
-
-      const sheets = await apiClient.getRunSheets({ run_date: date });
-      if (sheets && sheets.length > 0) {
-        // Fetch detailed sheet with blocks
-        const detailed = await apiClient.getRunSheet(sheets[0].id);
-        setActiveRunSheet((prev) => {
-          if (prev && JSON.stringify(prev) !== JSON.stringify(detailed)) {
-            setIsUpdated(true);
-            setTimeout(() => setIsUpdated(false), 2500);
-          }
-          return detailed;
-        });
-        await appCache.set(cacheKey, detailed);
-      } else {
-        setActiveRunSheet(null);
-      }
-    } catch (err: unknown) {
-      if (!activeRunSheet) {
-        setError(err instanceof Error ? err.message : 'Failed to load day-plan');
-      }
-    } finally {
-      setLoading(false);
+  const fetchDayPlan = useCallback(async (): Promise<RunSheet | null> => {
+    const sheets = await apiClient.getRunSheets({ run_date: currentDate });
+    if (sheets && sheets.length > 0) {
+      return await apiClient.getRunSheet(sheets[0].id);
     }
-  };
-
-  useEffect(() => {
-    loadDayPlan(currentDate);
-
-    const handleGlobalRefresh = () => loadDayPlan(currentDate);
-    window.addEventListener('hvachome:refresh', handleGlobalRefresh);
-    return () => window.removeEventListener('hvachome:refresh', handleGlobalRefresh);
+    return null;
   }, [currentDate]);
+
+  const {
+    data: activeRunSheet,
+    setData: setActiveRunSheet,
+    isLoading: loading,
+    isUpdated,
+    error,
+    refresh: refreshSheet,
+  } = useSWRData<RunSheet | null>(`runsheet_${currentDate}`, fetchDayPlan);
 
   const changeDate = (days: number) => {
     const d = new Date(currentDate);
@@ -121,23 +94,18 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
     if (!activeRunSheet || !removingBlock) return;
     const targetBlock = removingBlock;
     setIsRemoving(true);
-    setError(null);
+    setActionError(null);
 
     try {
       await apiClient.deleteRunSheetBlock(activeRunSheet.id, targetBlock.id);
-      
-      // Refresh the plan from API
-      const cacheKey = `runsheet_${currentDate}`;
-      const detailed = await apiClient.getRunSheet(activeRunSheet.id);
-      setActiveRunSheet(detailed);
-      await appCache.set(cacheKey, detailed);
-      
+      await refreshSheet();
+
       setRemovingBlock(null);
       setFeedbackMessage(`Job removed from Day Plan`);
       setTimeout(() => setFeedbackMessage(null), 3000);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to remove job from Day Plan';
-      setError(msg);
+      setActionError(msg);
       setRemovingBlock(null);
     } finally {
       setIsRemoving(false);
@@ -151,7 +119,7 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
   const handleConfirmClearPlan = async () => {
     if (!activeRunSheet || !activeRunSheet.blocks || activeRunSheet.blocks.length === 0) return;
     setIsClearingPlan(true);
-    setError(null);
+    setActionError(null);
 
     try {
       const runSheetId = activeRunSheet.id;
@@ -160,17 +128,14 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
         await apiClient.deleteRunSheetBlock(runSheetId, block.id);
       }
 
-      const cacheKey = `runsheet_${currentDate}`;
-      const detailed = await apiClient.getRunSheet(runSheetId);
-      setActiveRunSheet(detailed);
-      await appCache.set(cacheKey, detailed);
+      await refreshSheet();
 
       setShowClearPlanModal(false);
       setFeedbackMessage(`Cleared all jobs from ${currentDate} plan`);
       setTimeout(() => setFeedbackMessage(null), 3000);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to clear day plan';
-      setError(msg);
+      setActionError(msg);
       setShowClearPlanModal(false);
     } finally {
       setIsClearingPlan(false);
@@ -180,7 +145,7 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
   const handleConfirmDeleteShell = async () => {
     if (!activeRunSheet || !isEmptyShell) return;
     setIsDeletingShell(true);
-    setError(null);
+    setActionError(null);
 
     try {
       await apiClient.deleteRunSheet(activeRunSheet.id);
@@ -192,7 +157,7 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
       setTimeout(() => setFeedbackMessage(null), 3000);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to delete empty day plan';
-      setError(msg);
+      setActionError(msg);
       setShowDeleteShellModal(false);
     } finally {
       setIsDeletingShell(false);
@@ -397,14 +362,14 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
       )}
 
       {/* Error alert banner */}
-      {error && (
+      {(error || actionError) && (
         <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-2xl text-xs text-brand-red font-semibold flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <span aria-hidden="true" className="material-symbols-outlined text-base">error</span>
-            <span>{error}</span>
+            <span>{error || actionError}</span>
           </div>
           <button
-            onClick={() => setError(null)}
+            onClick={() => setActionError(null)}
             className="text-gray-400 hover:text-brand-red text-sm font-bold"
           >
             ✕
@@ -413,7 +378,7 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
       )}
 
       {/* Main Blocks List */}
-      <PullToRefresh onRefresh={() => loadDayPlan(currentDate)}>
+      <PullToRefresh onRefresh={refreshSheet}>
         {loading && !activeRunSheet ? (
           <LoadingState message="Loading day-plan route blocks..." tone="muted" />
         ) : !activeRunSheet || !activeRunSheet.blocks || activeRunSheet.blocks.length === 0 ? (

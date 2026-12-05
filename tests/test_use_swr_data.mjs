@@ -13,6 +13,7 @@ const insightsViewPath = path.resolve('components/insights/InsightsView.tsx');
 const partsViewPath = path.resolve('components/parts/PartsView.tsx');
 const ticketDetailPath = path.resolve('components/tickets/TicketDetailView.tsx');
 const sopRunViewPath = path.resolve('components/sops/SOPRunView.tsx');
+const dayPlanViewPath = path.resolve('components/runsheets/DayPlanView.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -692,11 +693,90 @@ check('62. SOPRunView.tsx write stays: recordSopRun inside handleSubmitRun -> on
   );
 });
 
-check('63. useSWRData< consumers across components/ number 11 while direct apiClient. files stay 38', () => {
+check('63. useSWRData< consumers across components/ at least 11 while direct apiClient. files stay 38', () => {
   const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
   const files = roots.flatMap((r) => collectFiles(r));
   const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
-  assert.equal(swrConsumers.length, 11, `Expected 11 useSWRData< consumers, found ${swrConsumers.length}`);
+  assert.ok(swrConsumers.length >= 11, `Expected at least 11 useSWRData< consumers, found ${swrConsumers.length}`);
+  const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
+  assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
+});
+
+const dayPlanSrc = fs.readFileSync(dayPlanViewPath, 'utf8');
+
+check('64. DayPlanView.tsx calls ONE useSWRData<RunSheet | null> hook with runsheet_${currentDate} and NO initialData', () => {
+  const hookCalls = dayPlanSrc.match(/\buseSWRData\s*</g) || [];
+  assert.equal(hookCalls.length, 1, `Expected 1 useSWRData< call, found ${hookCalls.length}`);
+  assert.ok(
+    /useSWRData<RunSheet\s*\|\s*null>\(\s*`runsheet_\$\{currentDate\}`\s*,\s*fetchDayPlan\s*\)/.test(dayPlanSrc),
+    'Expected useSWRData<RunSheet | null>(`runsheet_${currentDate}`, fetchDayPlan) with NO initialData'
+  );
+});
+
+check('65. DayPlanView.tsx defines fetchDayPlan useCallback([currentDate]) and keeps getRunSheets(1), getRunSheet(1), deleteRunSheetBlock(2), deleteRunSheet(1)', () => {
+  assert.equal((dayPlanSrc.match(/apiClient\.getRunSheets\b/g) || []).length, 1, 'Expected 1 apiClient.getRunSheets');
+  assert.equal((dayPlanSrc.match(/apiClient\.getRunSheet\b/g) || []).length, 1, 'Expected 1 apiClient.getRunSheet');
+  assert.equal((dayPlanSrc.match(/apiClient\.deleteRunSheetBlock\b/g) || []).length, 2, 'Expected 2 apiClient.deleteRunSheetBlock');
+  assert.equal((dayPlanSrc.match(/apiClient\.deleteRunSheet\b/g) || []).length, 1, 'Expected 1 apiClient.deleteRunSheet');
+  assert.ok(
+    /const\s+fetchDayPlan\s*=\s*useCallback\(\s*async\s*\(\):\s*Promise<RunSheet\s*\|\s*null>\s*=>\s*\{\s*const\s+sheets\s*=\s*await\s+apiClient\.getRunSheets\(\{\s*run_date:\s*currentDate\s*\}\);\s*if\s*\(sheets\s*&&\s*sheets\.length\s*>\s*0\)\s*\{\s*return\s+await\s+apiClient\.getRunSheet\(sheets\[0\]\.id\);\s*\}\s*return\s+null;\s*\},\s*\[currentDate\]\s*\)/.test(dayPlanSrc),
+    'fetchDayPlan must be a useCallback([currentDate]) calling getRunSheets then getRunSheet or returning null'
+  );
+});
+
+check('66. DayPlanView.tsx has 0 useEffect(, 0 loadDayPlan, 0 hvachome:refresh, 0 setLoading(, 0 setIsUpdated(, hook-owned isUpdated/loading/error, PullToRefresh refreshSheet, appCache only in import+deleteShell', () => {
+  assert.equal((dayPlanSrc.match(/\buseEffect\s*\(/g) || []).length, 0, 'Expected 0 useEffect( calls');
+  assert.equal((dayPlanSrc.match(/\bloadDayPlan\b/g) || []).length, 0, 'Expected 0 loadDayPlan references');
+  assert.ok(!dayPlanSrc.includes("window.addEventListener('hvachome:refresh'"), 'Manual hvachome:refresh listener must be deleted');
+  assert.equal((dayPlanSrc.match(/\bsetLoading\s*\(/g) || []).length, 0, 'Expected 0 setLoading( calls');
+  assert.equal((dayPlanSrc.match(/\bsetIsUpdated\s*\(/g) || []).length, 0, 'Expected 0 setIsUpdated( calls');
+  assert.equal((dayPlanSrc.match(/\bappCache\b/g) || []).length, 2, 'appCache must appear only in import and handleConfirmDeleteShell');
+  assert.ok(/<PullToRefresh\s+onRefresh=\{refreshSheet\}>/.test(dayPlanSrc), 'PullToRefresh onRefresh must call refreshSheet');
+  assert.ok(
+    /const\s+\{\s*data:\s*activeRunSheet,\s*setData:\s*setActiveRunSheet,\s*isLoading:\s*loading,\s*isUpdated,\s*error,\s*refresh:\s*refreshSheet\s*,?\s*\}\s*=\s*useSWRData<RunSheet\s*\|\s*null>/.test(dayPlanSrc),
+    'Must destructure activeRunSheet, setActiveRunSheet, loading, isUpdated, error, refreshSheet from useSWRData'
+  );
+});
+
+check('67. DayPlanView.tsx delete handlers: deleteShell nulls cache, remove+clear await refreshSheet() without getRunSheet/appCache.set, local updates intact', () => {
+  assert.ok(
+    /handleConfirmDeleteShell[\s\S]*?const\s+cacheKey\s*=\s*`runsheet_\$\{currentDate\}`;\s*await\s+appCache\.set\(cacheKey,\s*null\);\s*setActiveRunSheet\(null\);/.test(dayPlanSrc),
+    'handleConfirmDeleteShell must keep appCache.set(cacheKey, null) and setActiveRunSheet(null)'
+  );
+  assert.ok(
+    /handleConfirmRemoveBlock[\s\S]*?await\s+apiClient\.deleteRunSheetBlock\(activeRunSheet\.id,\s*targetBlock\.id\);\s*await\s+refreshSheet\(\);[\s\S]*?setRemovingBlock\(null\);/.test(dayPlanSrc),
+    'handleConfirmRemoveBlock must call await refreshSheet()'
+  );
+  assert.ok(
+    /handleConfirmClearPlan[\s\S]*?await\s+refreshSheet\(\);\s*setShowClearPlanModal\(false\);/.test(dayPlanSrc),
+    'handleConfirmClearPlan must call await refreshSheet()'
+  );
+  assert.ok(
+    /handleBlockUpdated[\s\S]*?setActiveRunSheet\(\(prev\)\s*=>/.test(dayPlanSrc)
+    && /<BatchBuilderModal[\s\S]*?setActiveRunSheet\(sheet\);\s*if\s*\(sheet\.run_date\)\s*\{\s*setCurrentDate\(sheet\.run_date\);/.test(dayPlanSrc),
+    'handleBlockUpdated and BatchBuilderModal onSuccess must keep setActiveRunSheet updates intact'
+  );
+});
+
+check('68. DayPlanView.tsx renders error || actionError banner with setActionError(null) dismiss, 3 setActionError(msg) catches, and preserves isUpdated/LoadingState/EmptyState', () => {
+  assert.ok(
+    dayPlanSrc.includes('{(error || actionError) && (')
+    && dayPlanSrc.includes('<span>{error || actionError}</span>')
+    && dayPlanSrc.includes('onClick={() => setActionError(null)}'),
+    'Error banner must render (error || actionError) and dismiss via setActionError(null)'
+  );
+  assert.equal((dayPlanSrc.match(/\bsetActionError\(msg\)/g) || []).length, 3, 'Expected 3 setActionError(msg) calls in delete catches');
+  assert.equal((dayPlanSrc.match(/\bsetError\(/g) || []).length, 0, 'Expected 0 setError( calls');
+  assert.ok(dayPlanSrc.includes('{isUpdated && (') && dayPlanSrc.includes('<span>Day Plan updated</span>'), 'isUpdated toast render must stay verbatim');
+  assert.ok(dayPlanSrc.includes('{loading && !activeRunSheet ? (') && dayPlanSrc.includes('<LoadingState message="Loading day-plan route blocks..." tone="muted" />'), 'LoadingState branch must stay verbatim');
+  assert.ok(dayPlanSrc.includes('No day plan scheduled for {currentDate}'), 'EmptyState branch must stay verbatim');
+});
+
+check('69. useSWRData< consumers across components/ number 12 while direct apiClient. files stay 38', () => {
+  const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
+  const files = roots.flatMap((r) => collectFiles(r));
+  const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
+  assert.equal(swrConsumers.length, 12, `Expected 12 useSWRData< consumers, found ${swrConsumers.length}`);
   const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
   assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
 });
