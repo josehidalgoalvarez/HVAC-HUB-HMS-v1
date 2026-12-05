@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import { Modal } from '../ui/Modal';
 import Button from '../ui/Button';
 import { LoadingState } from '../common/LoadingState';
 import { EmptyState } from '../common/EmptyState';
 import { ModalError } from '../common/ModalError';
 import { useModalState } from '../../hooks/useModalState';
+import { useSWRData } from '../../src/offline/useSWRData';
 import { apiClient } from '../../src/api/client';
 import { isFixtureTicket } from '../../utils/insights';
 import type { Ticket, RunSheetBlock, BatchSuggestionResult, RunSheet } from '../../types/domain';
@@ -15,15 +16,23 @@ interface BatchBuilderModalProps {
   defaultRunDate?: string;
 }
 
+const filterActionable = (list: Ticket[]) =>
+  (list || []).filter(
+    (t) =>
+      t.status !== 'closed' &&
+      t.status !== 'closed-elsewhere' &&
+      t.status !== 'done' &&
+      !isFixtureTicket(t)
+  );
+
 export const BatchBuilderModal: React.FC<BatchBuilderModalProps> = ({
   onClose,
   onSuccess,
   defaultRunDate = new Date().toISOString().split('T')[0],
 }) => {
-  const [tickets, setTickets] = useState<Ticket[]>([]);
   const [selectedTicketIds, setSelectedTicketIds] = useState<string[]>([]);
-  const [loadingTickets, setLoadingTickets] = useState(true);
   const modalState = useModalState();
+  const didInit = useRef(false);
 
   // Suggestion Result state
   const [suggestion, setSuggestion] = useState<BatchSuggestionResult | null>(null);
@@ -34,32 +43,20 @@ export const BatchBuilderModal: React.FC<BatchBuilderModalProps> = ({
   // Step 1 = Pick tickets, Step 2 = Review & reorder suggested travel blocks
   const [step, setStep] = useState<'pick' | 'review'>('pick');
 
-  useEffect(() => {
-    loadOpenTickets();
-  }, []);
+  const fetchTickets = useCallback(() => apiClient.getTickets(), []);
+  const {
+    data: ticketsData,
+    isLoading: loadingTickets,
+    error: ticketsError,
+  } = useSWRData<Ticket[]>('tickets', fetchTickets, {
+    onSuccess: (fresh) => {
+      if (didInit.current) return;
+      didInit.current = true;
+      setSelectedTicketIds(filterActionable(fresh ?? []).map((t) => String(t.id)));
+    },
+  });
 
-  const loadOpenTickets = async () => {
-    try {
-      setLoadingTickets(true);
-      modalState.setError(null);
-      const data = await apiClient.getTickets();
-      // Filter to actionable open/verified/in-progress tickets and exclude test fixtures
-      const actionable = (data || []).filter(
-        (t) =>
-          t.status !== 'closed' &&
-          t.status !== 'closed-elsewhere' &&
-          t.status !== 'done' &&
-          !isFixtureTicket(t)
-      );
-      setTickets(actionable);
-      // Pre-select all by default
-      setSelectedTicketIds(actionable.map((t) => String(t.id)));
-    } catch (err: unknown) {
-      modalState.setError(err instanceof Error ? err.message : 'Failed to load tickets');
-    } finally {
-      setLoadingTickets(false);
-    }
-  };
+  const tickets = useMemo(() => filterActionable(ticketsData ?? []), [ticketsData]);
 
   const toggleTicket = (id: string) => {
     setSelectedTicketIds((prev) =>
@@ -146,7 +143,7 @@ export const BatchBuilderModal: React.FC<BatchBuilderModalProps> = ({
         </button>
       </div>
 
-      <ModalError message={modalState.error} />
+      <ModalError message={modalState.error || ticketsError} />
 
       {/* STEP 1: PICK OPEN TICKETS */}
       {step === 'pick' && (

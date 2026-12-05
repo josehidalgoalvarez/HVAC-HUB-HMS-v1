@@ -1175,7 +1175,7 @@ check('83. GUARD: AdminLoginModal preserves both success alert( calls (Logged in
   assert.ok(src.includes('alert("Edit mode enabled.");'), 'Missing Edit mode enabled alert');
 });
 
-check('84. BatchBuilderModal imports useModalState and ModalError, declares modalState = useModalState(), and has NO generating / creating / error useState while keeping loadingTickets', () => {
+check('84. BatchBuilderModal imports useModalState and ModalError, declares modalState = useModalState(), and has NO generating / creating / error useState while keeping a hook-owned loadingTickets flag', () => {
   const src = fs.readFileSync(batchBuilderModalPath, 'utf8');
   assert.ok(
     /import\s*\{[^}]*\buseModalState\b[^}]*\}\s*from\s*['"]\.\.\/\.\.\/hooks\/useModalState['"]/.test(src),
@@ -1189,7 +1189,8 @@ check('84. BatchBuilderModal imports useModalState and ModalError, declares moda
   assert.ok(!/\bconst\s+\[\s*generating\b/.test(src), 'BatchBuilderModal.tsx must not declare const [generating');
   assert.ok(!/\bconst\s+\[\s*creating\b/.test(src), 'BatchBuilderModal.tsx must not declare const [creating');
   assert.ok(!/\bconst\s+\[\s*error\b/.test(src), 'BatchBuilderModal.tsx must not declare const [error');
-  assert.ok(src.includes('const [loadingTickets, setLoadingTickets] = useState(true);'), 'BatchBuilderModal.tsx must keep loadingTickets state');
+  assert.ok(/isLoading:\s*loadingTickets/.test(src), 'BatchBuilderModal.tsx must destructure isLoading as loadingTickets from useSWRData');
+  assert.ok(!src.includes('const [loadingTickets, setLoadingTickets]'), 'BatchBuilderModal.tsx must not keep a loadingTickets useState');
   assert.ok(!/\balert\(/.test(src), 'BatchBuilderModal.tsx must have zero alert( calls');
 });
 
@@ -1210,14 +1211,9 @@ check("85. BatchBuilderModal handleGenerateSuggestion validates via modalState.s
   assert.ok(idxApi < idxStep, "setStep('review') must follow await apiClient.suggestRunSheetBatch(");
 });
 
-check("86. BatchBuilderModal handleAcceptPlan keeps silent 0-blocks guard, calls modalState.submit( with fallback 'Failed to create run sheet', awaits createRunSheet, calls synchronous onSuccess(newSheet), and loadOpenTickets uses modalState.setError", () => {
+check("86. BatchBuilderModal handleAcceptPlan keeps silent 0-blocks guard, calls modalState.submit( with fallback 'Failed to create run sheet', awaits createRunSheet, and calls synchronous onSuccess(newSheet)", () => {
   const src = fs.readFileSync(batchBuilderModalPath, 'utf8');
   assert.ok(src.includes('if (reorderedBlocks.length === 0) return;'), 'Missing silent 0-blocks guard in handleAcceptPlan');
-  assert.ok(src.includes('modalState.setError(null);'), 'Missing modalState.setError(null) in loadOpenTickets');
-  assert.ok(
-    src.includes("modalState.setError(err instanceof Error ? err.message : 'Failed to load tickets');"),
-    'loadOpenTickets catch must route through modalState.setError'
-  );
   const acceptStart = src.indexOf('const handleAcceptPlan =');
   const submitStart = src.indexOf('modalState.submit(', acceptStart);
   assert.ok(submitStart !== -1, 'Missing modalState.submit( in handleAcceptPlan');
@@ -1231,13 +1227,13 @@ check("86. BatchBuilderModal handleAcceptPlan keeps silent 0-blocks guard, calls
   assert.ok(!/await\s+onSuccess\(/.test(submitBlock), 'onSuccess(newSheet) must remain synchronous');
 });
 
-check("87. BatchBuilderModal renders <ModalError message={modalState.error} /> after header and uses modalState.submitting on Cancel, Plan Route ('Planning...'), Back, and Save Plan ('Saving Plan...')", () => {
+check("87. BatchBuilderModal renders <ModalError message={modalState.error || ticketsError} /> after header and uses modalState.submitting on Cancel, Plan Route ('Planning...'), Back, and Save Plan ('Saving Plan...')", () => {
   const src = fs.readFileSync(batchBuilderModalPath, 'utf8');
   const headerEnd = src.indexOf('</button>\n      </div>');
-  const errIdx = src.indexOf('<ModalError message={modalState.error} />');
+  const errIdx = src.indexOf('<ModalError message={modalState.error || ticketsError} />');
   const step1Idx = src.indexOf('{/* STEP 1: PICK OPEN TICKETS */}');
   assert.ok(headerEnd !== -1 && errIdx !== -1 && step1Idx !== -1, 'Missing header, ModalError, or STEP 1 marker');
-  assert.ok(headerEnd < errIdx && errIdx < step1Idx, '<ModalError message={modalState.error} /> must appear after header and before STEP 1');
+  assert.ok(headerEnd < errIdx && errIdx < step1Idx, '<ModalError message={modalState.error || ticketsError} /> must appear after header and before STEP 1');
   assert.ok(src.includes('disabled={modalState.submitting || selectedTicketIds.length === 0}'), 'Generate button missing modalState.submitting disabled');
   assert.ok(src.includes('disabled={modalState.submitting || reorderedBlocks.length === 0}'), 'Save Plan button missing modalState.submitting disabled');
   const exactDisabled = src.match(/disabled=\{modalState\.submitting\}/g) || [];

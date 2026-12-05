@@ -15,6 +15,7 @@ const ticketDetailPath = path.resolve('components/tickets/TicketDetailView.tsx')
 const sopRunViewPath = path.resolve('components/sops/SOPRunView.tsx');
 const dayPlanViewPath = path.resolve('components/runsheets/DayPlanView.tsx');
 const stockpileInvPath = path.resolve('components/parts/StockpileInventoryView.tsx');
+const batchBuilderPath = path.resolve('components/runsheets/BatchBuilderModal.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -852,11 +853,85 @@ check('75. StockpileInventoryView.tsx preserves 2 EmptyStates, metrics, useFilte
   assert.ok(stockpileInvSrc.includes('parts={allParts}') && stockpileInvSrc.includes('stockpiles={allStockpiles}') && stockpileInvSrc.includes('auditEvents={auditHistory}'), 'Missing modal props');
 });
 
-check('76. useSWRData< consumers across components/ number 13 while direct apiClient. files stay 38', () => {
+check('76. useSWRData< consumers across components/ at least 13 while direct apiClient. files stay 38', () => {
   const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
   const files = roots.flatMap((r) => collectFiles(r));
   const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
-  assert.equal(swrConsumers.length, 13, `Expected 13 useSWRData< consumers, found ${swrConsumers.length}`);
+  assert.ok(swrConsumers.length >= 13, `Expected at least 13 useSWRData< consumers, found ${swrConsumers.length}`);
+  const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
+  assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
+});
+
+const batchBuilderSrc = fs.readFileSync(batchBuilderPath, 'utf8');
+
+check('77. BatchBuilderModal.tsx calls ONE useSWRData<Ticket[]>(\'tickets\', fetchTickets) with NO initialData and bare useCallback([]) getTickets fetcher', () => {
+  const hookCalls = batchBuilderSrc.match(/\buseSWRData\s*</g) || [];
+  assert.equal(hookCalls.length, 1, `Expected 1 useSWRData< call, found ${hookCalls.length}`);
+  assert.ok(/useSWRData<Ticket\[\]>\(\s*'tickets'\s*,\s*fetchTickets\s*,/.test(batchBuilderSrc), 'Missing useSWRData<Ticket[]>(\'tickets\', fetchTickets, ...)');
+  assert.ok(!/\binitialData\b/.test(batchBuilderSrc), 'BatchBuilderModal must pass NO initialData');
+  assert.ok(/const\s+fetchTickets\s*=\s*useCallback\(\s*\(\)\s*=>\s*apiClient\.getTickets\(\)\s*,\s*\[\]\s*\)/.test(batchBuilderSrc), 'fetchTickets must be bare useCallback([]) wrapping apiClient.getTickets()');
+});
+
+check('78. BatchBuilderModal.tsx filters actionable tickets in a useMemo over hook data and pre-selects in onSuccess behind didInit useRef guard', () => {
+  assert.ok(/const\s+filterActionable\s*=\s*\(list:\s*Ticket\[\]\)\s*=>/.test(batchBuilderSrc), 'Missing filterActionable helper');
+  assert.ok(/const\s+tickets\s*=\s*useMemo\(\s*\(\)\s*=>\s*filterActionable\(ticketsData\s*\?\?\s*\[\]\)\s*,\s*\[ticketsData\]\s*\)/.test(batchBuilderSrc), 'tickets must be useMemo over filterActionable(ticketsData ?? [])');
+  assert.ok(/const\s+didInit\s*=\s*useRef\(false\);/.test(batchBuilderSrc), 'Missing didInit useRef(false)');
+  assert.ok(/onSuccess:\s*\(fresh\)\s*=>\s*\{\s*if\s*\(didInit\.current\)\s*return;\s*didInit\.current\s*=\s*true;\s*setSelectedTicketIds\(filterActionable\(fresh\s*\?\?\s*\[\]\)\.map\(\(t\)\s*=>\s*String\(t\.id\)\)\);\s*\}/.test(batchBuilderSrc), 'onSuccess must guard pre-select-all with didInit ref');
+});
+
+check('79. BatchBuilderModal.tsx has 0 useEffect(, 0 loadOpenTickets, 0 appCache, no loadingTickets useState, and isLoading-only loadingTickets', () => {
+  assert.equal((batchBuilderSrc.match(/\buseEffect\s*\(/g) || []).length, 0, 'Expected 0 useEffect( calls');
+  assert.equal((batchBuilderSrc.match(/\bloadOpenTickets\b/g) || []).length, 0, 'Expected 0 loadOpenTickets references');
+  assert.equal((batchBuilderSrc.match(/\bappCache\b/g) || []).length, 0, 'Expected 0 appCache references');
+  assert.ok(!batchBuilderSrc.includes('const [loadingTickets, setLoadingTickets]'), 'loadingTickets useState must be deleted');
+  assert.ok(/isLoading:\s*loadingTickets/.test(batchBuilderSrc), 'loadingTickets must be destructured from useSWRData isLoading');
+  assert.ok(!/\bisRevalidating\b/.test(batchBuilderSrc), 'BatchBuilderModal must not use isRevalidating in loading flag');
+  assert.ok(batchBuilderSrc.includes('<LoadingState\n              message="Loading open tickets..."'), '<LoadingState> render must stay verbatim');
+});
+
+check('80. BatchBuilderModal.tsx renders <ModalError message={modalState.error || ticketsError} /> and deletes loader modalState.setError(null)', () => {
+  assert.ok(/error:\s*ticketsError/.test(batchBuilderSrc), 'Missing error: ticketsError destructure from useSWRData');
+  assert.ok(batchBuilderSrc.includes('<ModalError message={modalState.error || ticketsError} />'), 'Missing combined <ModalError message={modalState.error || ticketsError} />');
+  assert.ok(!batchBuilderSrc.includes('modalState.setError(null);'), 'Loader modalState.setError(null) must be deleted');
+});
+
+check('81. BatchBuilderModal.tsx keeps both writes verbatim inside modalState.submit with NO refreshAll', () => {
+  assert.equal((batchBuilderSrc.match(/\buseSWRData\s*</g) || []).length, 1, 'Expected migrated 1 useSWRData< hook');
+  assert.equal((batchBuilderSrc.match(/\brefreshAll\b/g) || []).length, 0, 'Expected 0 refreshAll references');
+  assert.ok(batchBuilderSrc.includes("modalState.setError('Please select at least 1 ticket to batch.');"), 'Missing empty-selection error');
+  assert.ok(batchBuilderSrc.includes('await apiClient.suggestRunSheetBatch({\n        ticket_ids: selectedTicketIds,\n        start_time: startTime,\n      });'), 'Missing suggestRunSheetBatch payload');
+  assert.ok(batchBuilderSrc.includes('if (reorderedBlocks.length === 0) return;'), 'Missing empty-blocks guard');
+  assert.ok(batchBuilderSrc.includes('const newSheet = await apiClient.createRunSheet({\n        run_date: runDate,\n        status: \'active\',\n        notes: `Batch scheduled with ${reorderedBlocks.length} travel-clustered blocks`,\n        blocks: reorderedBlocks,\n      });'), 'Missing createRunSheet payload');
+});
+
+check('82. BatchBuilderModal.tsx preserves useSWRData import and pick/review render, selection, reorder, LoadingState, EmptyState, metrics, notice pills, carry alert', () => {
+  assert.ok(/import\s*\{[^}]*\buseSWRData\b[^}]*\}\s*from\s*['"][^'"]*src\/offline\/useSWRData['"]/.test(batchBuilderSrc), 'Missing useSWRData import');
+  for (const sym of [
+    "step === 'pick'",
+    "step === 'review'",
+    'toggleTicket',
+    'selectAll',
+    'deselectAll',
+    'moveBlock',
+    'sort_order: idx + 1',
+    '<LoadingState',
+    '<EmptyState',
+    'total_tickets',
+    'total_sites',
+    'estimated_work_minutes',
+    'estimated_travel_minutes',
+    'notice_gate_status',
+    'exceeds_carry_capacity',
+  ]) {
+    assert.ok(batchBuilderSrc.includes(sym), `Missing preserved symbol: ${sym}`);
+  }
+});
+
+check('83. useSWRData< consumers across components/ number 14 while direct apiClient. files stay 38', () => {
+  const roots = ['components', 'context', 'hooks', 'utils', 'src'].map((d) => path.resolve(d));
+  const files = roots.flatMap((r) => collectFiles(r));
+  const swrConsumers = files.filter((f) => !f.endsWith('useSWRData.ts') && /\buseSWRData\s*</.test(fs.readFileSync(f, 'utf8')));
+  assert.equal(swrConsumers.length, 14, `Expected 14 useSWRData< consumers, found ${swrConsumers.length}`);
   const apiCallers = files.filter((f) => fs.readFileSync(f, 'utf8').includes('apiClient.'));
   assert.equal(apiCallers.length, 38, `Expected 38 direct apiClient. files, found ${apiCallers.length}`);
 });
