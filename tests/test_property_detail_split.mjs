@@ -9,6 +9,7 @@ const inventoryListPath = path.resolve('components/properties/PropertyInventoryL
 const unitHistoryPath = path.resolve('components/properties/PropertyUnitHistory.tsx');
 const storageCardPath = path.resolve('components/properties/PropertyStorageCard.tsx');
 const houseHeaderCardPath = path.resolve('components/properties/PropertyHouseHeaderCard.tsx');
+const editImageModalPath = path.resolve('components/properties/PropertyEditImageModal.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -81,7 +82,7 @@ check('5. PropertyDetailView.tsx no longer contains Building Details Section com
   assert.ok(!src.includes('Not yet recorded'), 'Parent still contains Not yet recorded');
 });
 
-check('6. PropertyDetailView.tsx keeps useData destructure, state, stockpiles SWR, memos, header, edit-image modal, and move sheet alongside PropertyBuildingDetails', () => {
+check('6. PropertyDetailView.tsx keeps useData destructure, state, stockpiles SWR, memos, header, and move sheet alongside PropertyBuildingDetails', () => {
   assert.ok(fs.existsSync(buildingDetailsPath), 'PropertyBuildingDetails.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -182,7 +183,7 @@ check('13. PropertyDetailView.tsx no longer contains Equipment Inventory, Rating
   assert.ok(!src.includes('Install Date'), 'Parent still contains Install Date');
 });
 
-check('14. PropertyDetailView.tsx keeps property/propertyAppliances useData destructure, onApplianceClick, header, edit-image modal, PropertyBuildingDetails, and move sheet alongside PropertyInventoryList', () => {
+check('14. PropertyDetailView.tsx keeps property/propertyAppliances useData destructure, onApplianceClick, header, PropertyBuildingDetails, and move sheet alongside PropertyInventoryList', () => {
   assert.ok(fs.existsSync(inventoryListPath), 'PropertyInventoryList.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -287,7 +288,7 @@ check('21. PropertyDetailView.tsx no longer contains Unit History, Select unit f
   assert.ok(!src.includes('<UnitHistorySection'), 'Parent still contains <UnitHistorySection');
 });
 
-check('22. PropertyDetailView.tsx keeps property/units/appliances useData destructure, selectedHistoryUnitId state, header, edit-image modal, PropertyBuildingDetails, PropertyInventoryList, and move sheet alongside PropertyUnitHistory', () => {
+check('22. PropertyDetailView.tsx keeps property/units/appliances useData destructure, selectedHistoryUnitId state, header, PropertyBuildingDetails, PropertyInventoryList, and move sheet alongside PropertyUnitHistory', () => {
   assert.ok(fs.existsSync(unitHistoryPath), 'PropertyUnitHistory.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -394,7 +395,7 @@ check('29. PropertyDetailView.tsx no longer contains McKay Storage Depot, proper
   assert.ok(!src.includes('Location Stock & Inventory'), 'Parent still contains Location Stock & Inventory');
 });
 
-check('30. PropertyDetailView.tsx keeps property, resolution memo, isPrincessTrio memo, showMcKayMenu state, header, edit-image modal, PropertyBuildingDetails, PropertyInventoryList, PropertyUnitHistory, and move sheet alongside PropertyStorageCard', () => {
+check('30. PropertyDetailView.tsx keeps property, resolution memo, isPrincessTrio memo, showMcKayMenu state, header, PropertyBuildingDetails, PropertyInventoryList, PropertyUnitHistory, and move sheet alongside PropertyStorageCard', () => {
   assert.ok(fs.existsSync(storageCardPath), 'PropertyStorageCard.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -504,7 +505,7 @@ check('37. PropertyDetailView.tsx no longer contains House Header Card, Why here
   assert.ok(!src.includes('External Super (Not Jose)'), 'Parent still contains External Super (Not Jose)');
 });
 
-check('38. PropertyDetailView.tsx keeps property, isEditMode, isPrincessTrio memo, resolution memo, sticky header (Property Equipment), edit-image modal, PropertyStorageCard, PropertyBuildingDetails, PropertyInventoryList, PropertyUnitHistory, and move sheet alongside PropertyHouseHeaderCard', () => {
+check('38. PropertyDetailView.tsx keeps property, isEditMode, isPrincessTrio memo, resolution memo, sticky header (Property Equipment), PropertyStorageCard, PropertyBuildingDetails, PropertyInventoryList, PropertyUnitHistory, and move sheet alongside PropertyHouseHeaderCard', () => {
   assert.ok(fs.existsSync(houseHeaderCardPath), 'PropertyHouseHeaderCard.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -557,6 +558,118 @@ check('40. Moved JSX in PropertyHouseHeaderCard.tsx is byte-identical to f31747c
     .replaceAll('onOpenMcKayMenu()', 'setShowMcKayMenu(true)');
 
   assert.equal(newInner, oldInner, 'Moved JSX does not match f31747c lines 120-212');
+});
+
+console.log('\n--- PropertyDetailView Split Tests (Rank 11 Run 6: Edit Image Modal) ---');
+
+check('41. components/properties/PropertyEditImageModal.tsx exists and exports a PropertyEditImageModal component', () => {
+  assert.ok(fs.existsSync(editImageModalPath), 'PropertyEditImageModal.tsx does not exist');
+  const src = fs.readFileSync(editImageModalPath, 'utf8');
+  assert.ok(/export\s+const\s+PropertyEditImageModal\b/.test(src), 'PropertyEditImageModal.tsx must export PropertyEditImageModal');
+});
+
+check('42. PropertyEditImageModal.tsx contains moved Edit Image Modal markers verbatim', () => {
+  assert.ok(fs.existsSync(editImageModalPath), 'PropertyEditImageModal.tsx does not exist');
+  const src = fs.readFileSync(editImageModalPath, 'utf8');
+  for (const marker of [
+    'Edit Image Modal',
+    'Update Residence Image',
+    'Upload or Capture',
+    'Or paste an Image URL',
+    'Save Image',
+  ]) {
+    assert.ok(src.includes(marker), `Missing Edit Image Modal marker: ${marker}`);
+  }
+});
+
+check('43. PropertyEditImageModal.tsx defines all 8 props, imports Modal and Button, and has zero useData / getProperty / updateProperty', () => {
+  assert.ok(fs.existsSync(editImageModalPath), 'PropertyEditImageModal.tsx does not exist');
+  const src = fs.readFileSync(editImageModalPath, 'utf8');
+  assert.ok(/\bisEditingImage:\s*boolean\b/.test(src), 'Missing isEditingImage: boolean prop');
+  assert.ok(/\bfileInputRef:\s*React\.RefObject<HTMLInputElement \| null>/.test(src), 'Missing fileInputRef prop');
+  assert.ok(/\bhandleFileChange:\s*\(e:\s*React\.ChangeEvent<HTMLInputElement>\)\s*=>\s*Promise<void>/.test(src), 'Missing handleFileChange prop');
+  assert.ok(/\bisProcessing:\s*boolean\b/.test(src), 'Missing isProcessing: boolean prop');
+  assert.ok(/\bnewImageUrl:\s*string\b/.test(src), 'Missing newImageUrl: string prop');
+  assert.ok(/\bsetNewImageUrl:\s*React\.Dispatch<React\.SetStateAction<string>>/.test(src), 'Missing setNewImageUrl prop');
+  assert.ok(/\bsetIsEditingImage:\s*React\.Dispatch<React\.SetStateAction<boolean>>/.test(src), 'Missing setIsEditingImage prop');
+  assert.ok(/\bhandleUpdateImage:\s*\(\)\s*=>\s*void\b/.test(src), 'Missing handleUpdateImage: () => void prop');
+  assert.ok(/import\s*\{\s*Modal\s*\}\s*from\s*['"]\.\.\/ui\/Modal['"]/.test(src), 'Missing Modal import from ../ui/Modal');
+  assert.ok(/import\s+Button\s+from\s*['"]\.\.\/ui\/Button['"]/.test(src), 'Missing Button import from ../ui/Button');
+  for (const forbidden of ['useData', 'getProperty', 'updateProperty']) {
+    assert.ok(!src.includes(forbidden), `PropertyEditImageModal.tsx must not reference ${forbidden}`);
+  }
+});
+
+check('44. PropertyDetailView.tsx imports PropertyEditImageModal from ./PropertyEditImageModal and renders <PropertyEditImageModal with all 8 props', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    /import\s*\{\s*PropertyEditImageModal\s*\}\s*from\s*['"]\.\/PropertyEditImageModal['"]/.test(src),
+    'Missing import { PropertyEditImageModal } from ./PropertyEditImageModal'
+  );
+  assert.ok(
+    src.includes('<PropertyEditImageModal isEditingImage={isEditingImage} fileInputRef={fileInputRef} handleFileChange={handleFileChange} isProcessing={isProcessing} newImageUrl={newImageUrl} setNewImageUrl={setNewImageUrl} setIsEditingImage={setIsEditingImage} handleUpdateImage={handleUpdateImage} />'),
+    'Missing <PropertyEditImageModal ... /> render with all 8 props'
+  );
+});
+
+check('45. PropertyDetailView.tsx no longer contains Edit Image Modal, Update Residence Image, Upload or Capture, or Save Image', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(!src.includes('Edit Image Modal'), 'Parent still contains Edit Image Modal');
+  assert.ok(!src.includes('Update Residence Image'), 'Parent still contains Update Residence Image');
+  assert.ok(!src.includes('Upload or Capture'), 'Parent still contains Upload or Capture');
+  assert.ok(!src.includes('Save Image'), 'Parent still contains Save Image');
+});
+
+check('46. PropertyDetailView.tsx keeps isEditingImage state, handleUpdateImage, handleFileChange, fileInputRef, sticky header (Property Equipment), PropertyHouseHeaderCard, PropertyStorageCard, PropertyBuildingDetails, PropertyInventoryList, PropertyUnitHistory, and move sheet alongside PropertyEditImageModal', () => {
+  assert.ok(fs.existsSync(editImageModalPath), 'PropertyEditImageModal.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  for (const sym of [
+    'const [isEditingImage, setIsEditingImage] = useState(false);',
+    'const handleUpdateImage = () =>',
+    'const handleFileChange = async',
+    'const fileInputRef = useRef<HTMLInputElement>(null);',
+    'Property Equipment',
+    '<PropertyHouseHeaderCard',
+    '<PropertyStorageCard',
+    '<PropertyBuildingDetails',
+    '<PropertyInventoryList',
+    '<PropertyUnitHistory',
+    '<BuildingMoveReferenceSheet',
+  ]) {
+    assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
+  }
+});
+
+check('47. Line-count arithmetic: parent shrank by at least 45 lines from 203 and PropertyEditImageModal.tsx is 65-85 lines', () => {
+  assert.ok(fs.existsSync(editImageModalPath), 'PropertyEditImageModal.tsx does not exist');
+  const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
+  const newLines = fs.readFileSync(editImageModalPath, 'utf8').split('\n').length - 1;
+  const shrunk = 203 - parentLines;
+  assert.ok(shrunk >= 45, `Expected parent to shrink by at least 45 lines from 203, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(newLines >= 65 && newLines <= 85, `Expected PropertyEditImageModal.tsx to be 65-85 lines, got ${newLines}`);
+});
+
+check('48. Moved JSX in PropertyEditImageModal.tsx is byte-identical to 20bf285 lines 125-176', () => {
+  assert.ok(fs.existsSync(editImageModalPath), 'PropertyEditImageModal.tsx does not exist');
+  const oldFile = execFileSync('git', ['show', '20bf285:components/properties/PropertyDetailView.tsx'], { encoding: 'utf8' });
+  const oldInner = oldFile
+    .split('\n')
+    .slice(124, 176) // lines 125..176 (1-based)
+    .map((l) => l.replace(/^ {8}/, ''))
+    .join('\n');
+
+  const newSrc = fs.readFileSync(editImageModalPath, 'utf8');
+  const startIdx = newSrc.indexOf('{/* Edit Image Modal */}');
+  assert.ok(startIdx !== -1, 'Could not find {/* Edit Image Modal */} in PropertyEditImageModal.tsx');
+  const endIdx = newSrc.lastIndexOf(')}');
+  assert.ok(endIdx !== -1, 'Could not find closing )} in PropertyEditImageModal.tsx');
+  const newInner = newSrc
+    .slice(startIdx, endIdx + ')}'.length)
+    .split('\n')
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n');
+
+  assert.equal(newInner, oldInner, 'Moved JSX does not match 20bf285 lines 125-176');
 });
 
 console.log(`\nPropertyDetailSplit Tests: ${passes} Passed, ${failures} Failed`);
