@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 const parentPath = path.resolve('components/properties/PropertyDetailView.tsx');
 const buildingDetailsPath = path.resolve('components/properties/PropertyBuildingDetails.tsx');
 const inventoryListPath = path.resolve('components/properties/PropertyInventoryList.tsx');
+const unitHistoryPath = path.resolve('components/properties/PropertyUnitHistory.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -78,7 +79,7 @@ check('5. PropertyDetailView.tsx no longer contains Building Details Section com
   assert.ok(!src.includes('Not yet recorded'), 'Parent still contains Not yet recorded');
 });
 
-check('6. PropertyDetailView.tsx keeps useData destructure, state, stockpiles SWR, memos, header, storage card, edit-image modal, unit history, and move sheet alongside PropertyBuildingDetails', () => {
+check('6. PropertyDetailView.tsx keeps useData destructure, state, stockpiles SWR, memos, header, storage card, edit-image modal, and move sheet alongside PropertyBuildingDetails', () => {
   assert.ok(fs.existsSync(buildingDetailsPath), 'PropertyBuildingDetails.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -89,7 +90,6 @@ check('6. PropertyDetailView.tsx keeps useData destructure, state, stockpiles SW
     'showMcKayMenu',
     'isMoveSheetOpen',
     'isPrincessTrio',
-    '<UnitHistorySection',
     '<BuildingMoveReferenceSheet',
   ]) {
     assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
@@ -180,7 +180,7 @@ check('13. PropertyDetailView.tsx no longer contains Equipment Inventory, Rating
   assert.ok(!src.includes('Install Date'), 'Parent still contains Install Date');
 });
 
-check('14. PropertyDetailView.tsx keeps property/propertyAppliances useData destructure, onApplianceClick, header, house header card, storage card, edit-image modal, PropertyBuildingDetails, unit history, and move sheet alongside PropertyInventoryList', () => {
+check('14. PropertyDetailView.tsx keeps property/propertyAppliances useData destructure, onApplianceClick, header, house header card, storage card, edit-image modal, PropertyBuildingDetails, and move sheet alongside PropertyInventoryList', () => {
   assert.ok(fs.existsSync(inventoryListPath), 'PropertyInventoryList.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -192,7 +192,6 @@ check('14. PropertyDetailView.tsx keeps property/propertyAppliances useData dest
     'property-detail-storage-inventory-card',
     'isEditingImage',
     '<PropertyBuildingDetails',
-    '<UnitHistorySection',
     '<BuildingMoveReferenceSheet',
   ]) {
     assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
@@ -229,6 +228,114 @@ check('16. Moved JSX in PropertyInventoryList.tsx is byte-identical to 9f4b860 l
     .join('\n');
 
   assert.equal(newInner, oldInner, 'Moved JSX does not match 9f4b860 lines 395-472');
+});
+
+console.log('\n--- PropertyDetailView Split Tests (Rank 11 Run 3: Unit History) ---');
+
+check('17. components/properties/PropertyUnitHistory.tsx exists and exports a PropertyUnitHistory component', () => {
+  assert.ok(fs.existsSync(unitHistoryPath), 'PropertyUnitHistory.tsx does not exist');
+  const src = fs.readFileSync(unitHistoryPath, 'utf8');
+  assert.ok(/export\s+const\s+PropertyUnitHistory\b/.test(src), 'PropertyUnitHistory.tsx must export PropertyUnitHistory');
+});
+
+check('18. PropertyUnitHistory.tsx contains moved Unit History markers verbatim', () => {
+  assert.ok(fs.existsSync(unitHistoryPath), 'PropertyUnitHistory.tsx does not exist');
+  const src = fs.readFileSync(unitHistoryPath, 'utf8');
+  for (const marker of [
+    'Unit History',
+    'Select unit for history',
+    '<UnitHistorySection',
+  ]) {
+    assert.ok(src.includes(marker), `Missing Unit History marker: ${marker}`);
+  }
+});
+
+check('19. PropertyUnitHistory.tsx defines all 6 props, imports UnitHistorySection, and has zero useData / getProperty / updateProperty', () => {
+  assert.ok(fs.existsSync(unitHistoryPath), 'PropertyUnitHistory.tsx does not exist');
+  const src = fs.readFileSync(unitHistoryPath, 'utf8');
+  assert.ok(/\bproperty:\s*Property\b/.test(src), 'Missing property: Property prop');
+  assert.ok(/\bunits:\s*Unit\[\]/.test(src), 'Missing units: Unit[] prop');
+  assert.ok(/\bappliances:\s*Appliance\[\]/.test(src), 'Missing appliances: Appliance[] prop');
+  assert.ok(/\bselectedHistoryUnitId:\s*string\b/.test(src), 'Missing selectedHistoryUnitId: string prop');
+  assert.ok(/\bonSelectHistoryUnit:\s*\(unitId:\s*string\)\s*=>\s*void\b/.test(src), 'Missing onSelectHistoryUnit: (unitId: string) => void prop');
+  assert.ok(/\bonOpenTicket\?:\s*\(ticketId:\s*string\)\s*=>\s*void\b/.test(src), 'Missing onOpenTicket?: (ticketId: string) => void prop');
+  assert.ok(
+    /import\s*\{\s*UnitHistorySection\s*\}\s*from\s*['"]\.\/UnitHistorySection['"]/.test(src),
+    'Missing import { UnitHistorySection } from ./UnitHistorySection'
+  );
+  for (const forbidden of ['useData', 'getProperty', 'updateProperty']) {
+    assert.ok(!src.includes(forbidden), `PropertyUnitHistory.tsx must not reference ${forbidden}`);
+  }
+});
+
+check('20. PropertyDetailView.tsx imports PropertyUnitHistory from ./PropertyUnitHistory and renders <PropertyUnitHistory with all 6 props', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    /import\s*\{\s*PropertyUnitHistory\s*\}\s*from\s*['"]\.\/PropertyUnitHistory['"]/.test(src),
+    'Missing import { PropertyUnitHistory } from ./PropertyUnitHistory'
+  );
+  assert.ok(
+    src.includes('<PropertyUnitHistory property={property} units={units} appliances={appliances} selectedHistoryUnitId={selectedHistoryUnitId} onSelectHistoryUnit={(value) => setSelectedHistoryUnitId(value)} onOpenTicket={onOpenTicket} />'),
+    'Missing <PropertyUnitHistory ... /> render with all 6 props'
+  );
+});
+
+check('21. PropertyDetailView.tsx no longer contains Unit History, Select unit for history, or <UnitHistorySection', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(!src.includes('Unit History'), 'Parent still contains Unit History');
+  assert.ok(!src.includes('Select unit for history'), 'Parent still contains Select unit for history');
+  assert.ok(!src.includes('<UnitHistorySection'), 'Parent still contains <UnitHistorySection');
+});
+
+check('22. PropertyDetailView.tsx keeps property/units/appliances useData destructure, selectedHistoryUnitId state, header, house header card, storage card, edit-image modal, PropertyBuildingDetails, PropertyInventoryList, and move sheet alongside PropertyUnitHistory', () => {
+  assert.ok(fs.existsSync(unitHistoryPath), 'PropertyUnitHistory.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  for (const sym of [
+    'const { getProperty, appliances, updateProperty, units } = useData();',
+    'const [selectedHistoryUnitId, setSelectedHistoryUnitId] = useState<string>',
+    'Property Equipment',
+    'House Header Card',
+    'property-detail-storage-inventory-card',
+    'isEditingImage',
+    '<PropertyBuildingDetails',
+    '<PropertyInventoryList',
+    '<BuildingMoveReferenceSheet',
+  ]) {
+    assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
+  }
+});
+
+check('23. Line-count arithmetic: parent shrank by at least 30 lines from 454 and PropertyUnitHistory.tsx is 45-65 lines', () => {
+  assert.ok(fs.existsSync(unitHistoryPath), 'PropertyUnitHistory.tsx does not exist');
+  const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
+  const newLines = fs.readFileSync(unitHistoryPath, 'utf8').split('\n').length - 1;
+  const shrunk = 454 - parentLines;
+  assert.ok(shrunk >= 30, `Expected parent to shrink by at least 30 lines from 454, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(newLines >= 45 && newLines <= 65, `Expected PropertyUnitHistory.tsx to be 45-65 lines, got ${newLines}`);
+});
+
+check('24. Moved JSX in PropertyUnitHistory.tsx is byte-identical to 51fc26a lines 398-433 (after onSelectHistoryUnit rename)', () => {
+  assert.ok(fs.existsSync(unitHistoryPath), 'PropertyUnitHistory.tsx does not exist');
+  const oldFile = execFileSync('git', ['show', '51fc26a:components/properties/PropertyDetailView.tsx'], { encoding: 'utf8' });
+  const oldInner = oldFile
+    .split('\n')
+    .slice(397, 433) // lines 398..433 (1-based)
+    .map((l) => l.replace(/^ {8}/, ''))
+    .join('\n');
+
+  const newSrc = fs.readFileSync(unitHistoryPath, 'utf8');
+  const startIdx = newSrc.indexOf('{/* Unit History Section */}');
+  assert.ok(startIdx !== -1, 'Could not find {/* Unit History Section */} in PropertyUnitHistory.tsx');
+  const endIdx = newSrc.lastIndexOf('})()}');
+  assert.ok(endIdx !== -1, 'Could not find closing })()} in PropertyUnitHistory.tsx');
+  const newInner = newSrc
+    .slice(startIdx, endIdx + '})()}'.length)
+    .split('\n')
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n')
+    .replace('onSelectHistoryUnit(e.target.value)', 'setSelectedHistoryUnitId(e.target.value)');
+
+  assert.equal(newInner, oldInner, 'Moved JSX does not match 51fc26a lines 398-433');
 });
 
 console.log(`\nPropertyDetailSplit Tests: ${passes} Passed, ${failures} Failed`);
