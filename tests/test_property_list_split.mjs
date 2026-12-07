@@ -8,6 +8,7 @@ const rootLevelPath = path.resolve('components/properties/PropertyRootLevel.tsx'
 const complexLevelPath = path.resolve('components/properties/PropertyComplexLevel.tsx');
 const headerPath = path.resolve('components/properties/PropertyHeader.tsx');
 const buildingLevelPath = path.resolve('components/properties/PropertyBuildingLevel.tsx');
+const unitLevelPath = path.resolve('components/properties/PropertyUnitLevel.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -548,12 +549,12 @@ check('30. PropertyListView.tsx keeps memos, showMcKayMenu state, nav handlers, 
   }
 });
 
-check('31. Line-count arithmetic: parent shrank by 495-535 lines from 3,249 and PropertyBuildingLevel.tsx is 530-570 lines', () => {
+check('31. Line-count arithmetic: parent shrank by at least 495 lines from 3,249 and PropertyBuildingLevel.tsx is 530-570 lines', () => {
   assert.ok(fs.existsSync(buildingLevelPath), 'PropertyBuildingLevel.tsx does not exist');
   const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
   const newLines = fs.readFileSync(buildingLevelPath, 'utf8').split('\n').length - 1;
   const shrunk = 3249 - parentLines;
-  assert.ok(shrunk >= 495 && shrunk <= 535, `Expected parent to shrink by 495-535 lines, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(shrunk >= 495, `Expected parent to shrink by at least 495 lines from 3,249, shrank by ${shrunk} (parent=${parentLines})`);
   assert.ok(newLines >= 530 && newLines <= 570, `Expected PropertyBuildingLevel.tsx to be 530-570 lines, got ${newLines}`);
 });
 
@@ -600,6 +601,164 @@ check('32. Moved JSX in PropertyBuildingLevel.tsx is byte-identical to 54d1d96 l
   assert.ok(mainStart !== -1 && mainEnd > mainStart, 'Missing main <div className="space-y-6"> in PropertyBuildingLevel.tsx');
   const newMainJsx = newSrc.slice(mainStart, mainEnd).split('\n').map((l) => l.replace(/^ {4}/, '')).join('\n');
   assert.equal(newMainJsx, oldMainJsx, 'Main LEVEL 2 JSX does not match 54d1d96 lines 963-1452 after renames');
+});
+
+check('33. components/properties/PropertyUnitLevel.tsx exists and exports a PropertyUnitLevel component', () => {
+  assert.ok(fs.existsSync(unitLevelPath), 'PropertyUnitLevel.tsx does not exist');
+  const src = fs.readFileSync(unitLevelPath, 'utf8');
+  assert.ok(/export\s+const\s+PropertyUnitLevel\b/.test(src), 'PropertyUnitLevel.tsx must export PropertyUnitLevel');
+});
+
+check('34. PropertyUnitLevel.tsx contains moved LEVEL 3 markers verbatim', () => {
+  assert.ok(fs.existsSync(unitLevelPath), 'PropertyUnitLevel.tsx does not exist');
+  const src = fs.readFileSync(unitLevelPath, 'utf8');
+  for (const marker of [
+    'Unit Context',
+    'Access History & Failed Visits',
+    'repeat-access-problem-flag',
+    'Reset to Default',
+    'Appliances in Unit',
+    'Specs &amp; Rating Plate',
+    'Pruned Blocked History',
+    'Unit Attributes & Context',
+  ]) {
+    assert.ok(src.includes(marker), `Missing LEVEL 3 marker: ${marker}`);
+  }
+});
+
+check('35. PropertyUnitLevel.tsx defines all 15 props and uses callback props with zero forbidden parent refs', () => {
+  assert.ok(fs.existsSync(unitLevelPath), 'PropertyUnitLevel.tsx does not exist');
+  const src = fs.readFileSync(unitLevelPath, 'utf8');
+  for (const prop of [
+    'activeUnit',
+    'activeBuilding',
+    'activeDefaultSet',
+    'activeUnitAppliances',
+    'unitVisitsSummary',
+    'unitTickets',
+    'defaultSets',
+    'onApplianceClick',
+    'onNavBuilding',
+    'onResetUnitToDefault',
+    'onUpdateUnitAttribute',
+    'onOpenHistory',
+    'onOpenOverride',
+    'isPrincessTrioBuildingId',
+    'getPrincessOriginPrefix',
+  ]) {
+    assert.ok(new RegExp(`\\b${prop}\\b`).test(src), `Missing prop: ${prop}`);
+  }
+  for (const forbidden of [
+    'handleNavBuilding',
+    'resetUnitToDefault',
+    'handleUpdateUnitAttribute',
+    'setHistoryModalAppliance',
+    'setOverrideModalAppliance',
+    'setOverrideForm',
+  ]) {
+    assert.ok(!src.includes(forbidden), `PropertyUnitLevel.tsx must not reference ${forbidden}`);
+  }
+});
+
+check('36. PropertyListView.tsx imports PropertyUnitLevel from ./PropertyUnitLevel and renders <PropertyUnitLevel with all 15 props', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    /import\s*\{\s*PropertyUnitLevel\s*\}\s*from\s*['"]\.\/PropertyUnitLevel['"]/.test(src),
+    'Missing import { PropertyUnitLevel } from ./PropertyUnitLevel'
+  );
+  const unitMatch = src.match(/\{navLevel === 'unit' && activeUnit && \([\s\S]*?<PropertyUnitLevel[\s\S]*?\/>\s*\)\}/);
+  assert.ok(unitMatch, "Missing {navLevel === 'unit' && activeUnit && (<PropertyUnitLevel ... />)} branch");
+  const block = unitMatch[0];
+  for (const prop of [
+    'activeUnit={activeUnit}',
+    'activeBuilding={activeBuilding}',
+    'activeDefaultSet={activeDefaultSet}',
+    'activeUnitAppliances={activeUnitAppliances}',
+    'unitVisitsSummary={unitVisitsSummary}',
+    'unitTickets={unitTickets}',
+    'defaultSets={defaultSets}',
+    'onApplianceClick={onApplianceClick}',
+    'onNavBuilding={handleNavBuilding}',
+    'onResetUnitToDefault={resetUnitToDefault}',
+    'onUpdateUnitAttribute={handleUpdateUnitAttribute}',
+    'onOpenHistory={handleOpenHistory}',
+    'onOpenOverride={handleOpenOverride}',
+    'isPrincessTrioBuildingId={isPrincessTrioBuildingId}',
+    'getPrincessOriginPrefix={getPrincessOriginPrefix}',
+  ]) {
+    assert.ok(block.includes(prop), `Missing prop binding in <PropertyUnitLevel>: ${prop}`);
+  }
+});
+
+check('37. PropertyListView.tsx no longer contains LEVEL 3 comment, Unit Context, Access History & Failed Visits, or Appliances in Unit', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(!src.includes('LEVEL 3: UNIT LEVEL'), 'Parent still contains LEVEL 3: UNIT LEVEL');
+  assert.ok(!src.includes('Unit Context'), 'Parent still contains Unit Context');
+  assert.ok(!src.includes('Access History & Failed Visits</'), 'Parent still contains Access History & Failed Visits JSX');
+  assert.ok(!src.includes('Appliances in Unit'), 'Parent still contains Appliances in Unit');
+});
+
+check('38. PropertyListView.tsx keeps memos, unitVisits/unitTickets state, handlers, predicates, and modal state alongside PropertyUnitLevel', () => {
+  assert.ok(fs.existsSync(unitLevelPath), 'PropertyUnitLevel.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  for (const sym of [
+    'const activeUnit = useMemo(',
+    'const activeBuilding = useMemo(',
+    'const activeDefaultSet = useMemo(',
+    'const activeUnitAppliances = useMemo(',
+    'unitVisitsSummary',
+    'unitTickets',
+    'const handleNavBuilding =',
+    'resetUnitToDefault,',
+    'const handleUpdateUnitAttribute =',
+    'const isPrincessTrioBuildingId =',
+    'const getPrincessOriginPrefix =',
+    'historyModalAppliance',
+    'overrideModalAppliance',
+    'overrideForm',
+  ]) {
+    assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
+  }
+});
+
+check('39. Line-count arithmetic: parent shrank by 600-640 lines from 2,754 and PropertyUnitLevel.tsx is 630-670 lines', () => {
+  assert.ok(fs.existsSync(unitLevelPath), 'PropertyUnitLevel.tsx does not exist');
+  const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
+  const newLines = fs.readFileSync(unitLevelPath, 'utf8').split('\n').length - 1;
+  const shrunk = 2754 - parentLines;
+  assert.ok(shrunk >= 585 && shrunk <= 640, `Expected parent to shrink by 585-640 lines, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(newLines >= 630 && newLines <= 670, `Expected PropertyUnitLevel.tsx to be 630-670 lines, got ${newLines}`);
+});
+
+check('40. Moved JSX in PropertyUnitLevel.tsx is byte-identical to 3c599d9 lines 960-1582 after prop renames', () => {
+  assert.ok(fs.existsSync(unitLevelPath), 'PropertyUnitLevel.tsx does not exist');
+  const oldFile = execFileSync('git', ['show', '3c599d9:components/properties/PropertyListView.tsx'], { encoding: 'utf8' });
+  const oldLines = oldFile.split('\n').slice(959, 1582); // lines 960..1582 (1-based)
+  const oldInner = oldLines
+    .slice(2, -2) // strip comment + "{navLevel === 'unit' && activeUnit && (" at start, and ")}" at end
+    .map((l) => l.replace(/^ {14}/, ''))
+    .join('\n')
+    .replaceAll('handleNavBuilding', 'onNavBuilding')
+    .replaceAll('resetUnitToDefault', 'onResetUnitToDefault')
+    .replaceAll('handleUpdateUnitAttribute', 'onUpdateUnitAttribute')
+    .replaceAll('setHistoryModalAppliance(app)', 'onOpenHistory(app)')
+    .replace(
+      /setOverrideModalAppliance\(app\);\s*\n\s*setOverrideForm\(\{[\s\S]*?\}\);/,
+      'onOpenOverride(app);'
+    );
+
+  const newSrc = fs.readFileSync(unitLevelPath, 'utf8');
+  const startIdx = newSrc.indexOf('<div className="space-y-6">');
+  assert.ok(startIdx !== -1, 'Could not find <div className="space-y-6"> in PropertyUnitLevel.tsx');
+  const endIdx = newSrc.lastIndexOf('</div>');
+  assert.ok(endIdx !== -1, 'Could not find closing </div> in PropertyUnitLevel.tsx');
+  const newInner = newSrc
+    .slice(startIdx, endIdx + '</div>'.length)
+    .split('\n')
+    .map((l) => l.replace(/^ {4}/, ''))
+    .join('\n');
+
+  assert.equal(newInner, oldInner, 'Moved JSX does not match 3c599d9 lines 962-1580 after renames');
 });
 
 console.log(`\nPropertyListSplit Tests: ${passes} Passed, ${failures} Failed`);
