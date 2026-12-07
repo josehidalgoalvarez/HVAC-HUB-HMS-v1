@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 
 const parentPath = path.resolve('components/properties/PropertyDetailView.tsx');
 const buildingDetailsPath = path.resolve('components/properties/PropertyBuildingDetails.tsx');
+const inventoryListPath = path.resolve('components/properties/PropertyInventoryList.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -77,7 +78,7 @@ check('5. PropertyDetailView.tsx no longer contains Building Details Section com
   assert.ok(!src.includes('Not yet recorded'), 'Parent still contains Not yet recorded');
 });
 
-check('6. PropertyDetailView.tsx keeps useData destructure, state, stockpiles SWR, memos, header, storage card, edit-image modal, inventory list, unit history, and move sheet alongside PropertyBuildingDetails', () => {
+check('6. PropertyDetailView.tsx keeps useData destructure, state, stockpiles SWR, memos, header, storage card, edit-image modal, unit history, and move sheet alongside PropertyBuildingDetails', () => {
   assert.ok(fs.existsSync(buildingDetailsPath), 'PropertyBuildingDetails.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -88,7 +89,6 @@ check('6. PropertyDetailView.tsx keeps useData destructure, state, stockpiles SW
     'showMcKayMenu',
     'isMoveSheetOpen',
     'isPrincessTrio',
-    'Equipment Inventory',
     '<UnitHistorySection',
     '<BuildingMoveReferenceSheet',
   ]) {
@@ -96,12 +96,12 @@ check('6. PropertyDetailView.tsx keeps useData destructure, state, stockpiles SW
   }
 });
 
-check('7. Line-count arithmetic: parent shrank by 140-160 lines from 676 and PropertyBuildingDetails.tsx is 150-180 lines', () => {
+check('7. Line-count arithmetic: parent shrank by at least 140 lines from 676 and PropertyBuildingDetails.tsx is 150-180 lines', () => {
   assert.ok(fs.existsSync(buildingDetailsPath), 'PropertyBuildingDetails.tsx does not exist');
   const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
   const newLines = fs.readFileSync(buildingDetailsPath, 'utf8').split('\n').length - 1;
   const shrunk = 676 - parentLines;
-  assert.ok(shrunk >= 140 && shrunk <= 160, `Expected parent to shrink by 140-160 lines, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(shrunk >= 140, `Expected parent to shrink by at least 140 lines from 676, shrank by ${shrunk} (parent=${parentLines})`);
   assert.ok(newLines >= 150 && newLines <= 180, `Expected PropertyBuildingDetails.tsx to be 150-180 lines, got ${newLines}`);
 });
 
@@ -126,6 +126,109 @@ check('8. Moved JSX in PropertyBuildingDetails.tsx is byte-identical to 1643cee 
     .join('\n');
 
   assert.equal(newInner, oldInner, 'Moved JSX does not match 1643cee lines 393-539');
+});
+
+console.log('\n--- PropertyDetailView Split Tests (Rank 11 Run 2: Inventory List) ---');
+
+check('9. components/properties/PropertyInventoryList.tsx exists and exports a PropertyInventoryList component', () => {
+  assert.ok(fs.existsSync(inventoryListPath), 'PropertyInventoryList.tsx does not exist');
+  const src = fs.readFileSync(inventoryListPath, 'utf8');
+  assert.ok(/export\s+const\s+PropertyInventoryList\b/.test(src), 'PropertyInventoryList.tsx must export PropertyInventoryList');
+});
+
+check('10. PropertyInventoryList.tsx contains moved Inventory List markers verbatim', () => {
+  assert.ok(fs.existsSync(inventoryListPath), 'PropertyInventoryList.tsx does not exist');
+  const src = fs.readFileSync(inventoryListPath, 'utf8');
+  for (const marker of [
+    'Equipment Inventory',
+    'Rating Plate &amp; Specs',
+    'Model Number',
+    'Serial Number',
+    'Install Date',
+  ]) {
+    assert.ok(src.includes(marker), `Missing Inventory List marker: ${marker}`);
+  }
+});
+
+check('11. PropertyInventoryList.tsx defines all 3 props and has zero useData / getProperty / appliances', () => {
+  assert.ok(fs.existsSync(inventoryListPath), 'PropertyInventoryList.tsx does not exist');
+  const src = fs.readFileSync(inventoryListPath, 'utf8');
+  assert.ok(/\bproperty:\s*Property\b/.test(src), 'Missing property: Property prop');
+  assert.ok(/\bpropertyAppliances:\s*Appliance\[\]/.test(src), 'Missing propertyAppliances: Appliance[] prop');
+  assert.ok(/\bonApplianceClick:\s*\(id:\s*string\)\s*=>\s*void\b/.test(src), 'Missing onApplianceClick: (id: string) => void prop');
+  for (const forbidden of [/\buseData\b/, /\bgetProperty\b/, /\bappliances\b/]) {
+    assert.ok(!forbidden.test(src), `PropertyInventoryList.tsx must not reference ${forbidden}`);
+  }
+});
+
+check('12. PropertyDetailView.tsx imports PropertyInventoryList from ./PropertyInventoryList and renders <PropertyInventoryList with all 3 props', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    /import\s*\{\s*PropertyInventoryList\s*\}\s*from\s*['"]\.\/PropertyInventoryList['"]/.test(src),
+    'Missing import { PropertyInventoryList } from ./PropertyInventoryList'
+  );
+  assert.ok(
+    src.includes('<PropertyInventoryList property={property} propertyAppliances={propertyAppliances} onApplianceClick={onApplianceClick} />'),
+    'Missing <PropertyInventoryList property={property} propertyAppliances={propertyAppliances} onApplianceClick={onApplianceClick} /> render'
+  );
+});
+
+check('13. PropertyDetailView.tsx no longer contains Equipment Inventory, Rating Plate &amp; Specs, or Install Date', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(!src.includes('Equipment Inventory'), 'Parent still contains Equipment Inventory');
+  assert.ok(!src.includes('Rating Plate &amp; Specs'), 'Parent still contains Rating Plate &amp; Specs');
+  assert.ok(!src.includes('Install Date'), 'Parent still contains Install Date');
+});
+
+check('14. PropertyDetailView.tsx keeps property/propertyAppliances useData destructure, onApplianceClick, header, house header card, storage card, edit-image modal, PropertyBuildingDetails, unit history, and move sheet alongside PropertyInventoryList', () => {
+  assert.ok(fs.existsSync(inventoryListPath), 'PropertyInventoryList.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  for (const sym of [
+    'const property = getProperty(propertyId);',
+    'const propertyAppliances = appliances.filter',
+    'onApplianceClick,',
+    'Property Equipment',
+    'House Header Card',
+    'property-detail-storage-inventory-card',
+    'isEditingImage',
+    '<PropertyBuildingDetails',
+    '<UnitHistorySection',
+    '<BuildingMoveReferenceSheet',
+  ]) {
+    assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
+  }
+});
+
+check('15. Line-count arithmetic: parent shrank by at least 70 lines from 530 and PropertyInventoryList.tsx is 80-100 lines', () => {
+  assert.ok(fs.existsSync(inventoryListPath), 'PropertyInventoryList.tsx does not exist');
+  const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
+  const newLines = fs.readFileSync(inventoryListPath, 'utf8').split('\n').length - 1;
+  const shrunk = 530 - parentLines;
+  assert.ok(shrunk >= 70, `Expected parent to shrink by at least 70 lines from 530, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(newLines >= 80 && newLines <= 100, `Expected PropertyInventoryList.tsx to be 80-100 lines, got ${newLines}`);
+});
+
+check('16. Moved JSX in PropertyInventoryList.tsx is byte-identical to 9f4b860 lines 395-472', () => {
+  assert.ok(fs.existsSync(inventoryListPath), 'PropertyInventoryList.tsx does not exist');
+  const oldFile = execFileSync('git', ['show', '9f4b860:components/properties/PropertyDetailView.tsx'], { encoding: 'utf8' });
+  const oldInner = oldFile
+    .split('\n')
+    .slice(394, 472) // lines 395..472 (1-based)
+    .map((l) => l.replace(/^ {8}/, ''))
+    .join('\n');
+
+  const newSrc = fs.readFileSync(inventoryListPath, 'utf8');
+  const startIdx = newSrc.indexOf('{/* Inventory List */}');
+  assert.ok(startIdx !== -1, 'Could not find {/* Inventory List */} in PropertyInventoryList.tsx');
+  const endIdx = newSrc.lastIndexOf('</div>\n    </>');
+  assert.ok(endIdx !== -1, 'Could not find closing </div> in PropertyInventoryList.tsx');
+  const newInner = newSrc
+    .slice(startIdx, endIdx + '</div>'.length)
+    .split('\n')
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n');
+
+  assert.equal(newInner, oldInner, 'Moved JSX does not match 9f4b860 lines 395-472');
 });
 
 console.log(`\nPropertyDetailSplit Tests: ${passes} Passed, ${failures} Failed`);
