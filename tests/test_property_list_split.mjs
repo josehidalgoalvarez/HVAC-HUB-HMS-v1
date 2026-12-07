@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 const parentPath = path.resolve('components/properties/PropertyListView.tsx');
 const rootLevelPath = path.resolve('components/properties/PropertyRootLevel.tsx');
 const complexLevelPath = path.resolve('components/properties/PropertyComplexLevel.tsx');
+const headerPath = path.resolve('components/properties/PropertyHeader.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -106,7 +107,7 @@ check('6. PropertyListView.tsx keeps complexCards / ungroupedProperties memo, ha
   assert.ok(src.includes('const handleNavDefaults = (cId?: string) =>'), 'Missing handleNavDefaults');
 });
 
-check('7. Line-count arithmetic: parent shrank by 120-150 lines from 3,626 and PropertyRootLevel.tsx is 130-170 lines', () => {
+check('7. Line-count arithmetic: parent shrank by at least 120 lines from 3,626 and PropertyRootLevel.tsx is 130-170 lines', () => {
   assert.ok(fs.existsSync(rootLevelPath), 'PropertyRootLevel.tsx does not exist');
   const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
   const newLines = fs.readFileSync(rootLevelPath, 'utf8').split('\n').length - 1;
@@ -249,12 +250,12 @@ check('14. PropertyListView.tsx keeps memos, nav handlers, isPrincessTrioBuildin
   }
 });
 
-check('15. Line-count arithmetic: parent shrank by 175-215 lines from 3,503 and PropertyComplexLevel.tsx is 195-235 lines', () => {
+check('15. Line-count arithmetic: parent shrank by at least 165 lines from 3,503 and PropertyComplexLevel.tsx is 195-235 lines', () => {
   assert.ok(fs.existsSync(complexLevelPath), 'PropertyComplexLevel.tsx does not exist');
   const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
   const newLines = fs.readFileSync(complexLevelPath, 'utf8').split('\n').length - 1;
   const shrunk = 3503 - parentLines;
-  assert.ok(shrunk >= 165 && shrunk <= 215, `Expected parent to shrink by 165-215 lines, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(shrunk >= 165, `Expected parent to shrink by at least 165 lines from 3,503, shrank by ${shrunk} (parent=${parentLines})`);
   assert.ok(newLines >= 195 && newLines <= 235, `Expected PropertyComplexLevel.tsx to be 195-235 lines, got ${newLines}`);
 });
 
@@ -288,6 +289,146 @@ check('16. Moved JSX in PropertyComplexLevel.tsx is byte-identical to 54162a8 li
     .join('\n');
 
   assert.equal(newInner, oldInner, 'Moved JSX does not match 54162a8 lines 997-1188 after renames');
+});
+
+check('17. components/properties/PropertyHeader.tsx exists and exports a PropertyHeader component', () => {
+  assert.ok(fs.existsSync(headerPath), 'PropertyHeader.tsx does not exist');
+  const src = fs.readFileSync(headerPath, 'utf8');
+  assert.ok(/export\s+const\s+PropertyHeader\b/.test(src), 'PropertyHeader.tsx must export PropertyHeader');
+});
+
+check('18. PropertyHeader.tsx contains moved header markers verbatim', () => {
+  assert.ok(fs.existsSync(headerPath), 'PropertyHeader.tsx does not exist');
+  const src = fs.readFileSync(headerPath, 'utf8');
+  for (const marker of [
+    'All Complexes',
+    'Appliance Defaults',
+    'inventory-search-input',
+    'Search units, buildings, appliances, models, parts, or storages',
+    'TOP HEADER & BREADCRUMBS',
+  ]) {
+    assert.ok(src.includes(marker), `Missing header marker: ${marker}`);
+  }
+});
+
+check('19. PropertyHeader.tsx defines all 12 props and uses callback props with zero handleNavRoot / handleNavComplex / handleNavBuilding / setSearchQuery', () => {
+  assert.ok(fs.existsSync(headerPath), 'PropertyHeader.tsx does not exist');
+  const src = fs.readFileSync(headerPath, 'utf8');
+  for (const prop of [
+    'navLevel',
+    'activeComplex',
+    'activeBuilding',
+    'activeUnit',
+    'searchQuery',
+    'onSearchQueryChange',
+    'searchInputRef',
+    'onNavRoot',
+    'onNavComplex',
+    'onNavBuilding',
+    'isPrincessTrioBuildingId',
+    'getPrincessOriginPrefix',
+  ]) {
+    assert.ok(new RegExp(`\\b${prop}\\b`).test(src), `Missing prop: ${prop}`);
+  }
+  for (const forbidden of [
+    'handleNavRoot',
+    'handleNavComplex',
+    'handleNavBuilding',
+    'setSearchQuery',
+  ]) {
+    assert.ok(!src.includes(forbidden), `PropertyHeader.tsx must not reference ${forbidden}`);
+  }
+});
+
+check('20. PropertyListView.tsx imports PropertyHeader from ./PropertyHeader and renders <PropertyHeader with all 12 props before max-w-4xl wrapper', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    /import\s*\{\s*PropertyHeader\s*\}\s*from\s*['"]\.\/PropertyHeader['"]/.test(src),
+    'Missing import { PropertyHeader } from ./PropertyHeader'
+  );
+  const headerIdx = src.indexOf('<PropertyHeader');
+  const maxWIdx = src.indexOf('<div className="max-w-4xl mx-auto w-full px-4 pt-4">');
+  assert.ok(headerIdx !== -1 && maxWIdx !== -1 && headerIdx < maxWIdx, '<PropertyHeader must appear before max-w-4xl wrapper');
+  const block = src.slice(headerIdx, maxWIdx);
+  for (const prop of [
+    'navLevel={navLevel}',
+    'activeComplex={activeComplex}',
+    'activeBuilding={activeBuilding}',
+    'activeUnit={activeUnit}',
+    'searchQuery={searchQuery}',
+    'onSearchQueryChange={setSearchQuery}',
+    'searchInputRef={searchInputRef}',
+    'onNavRoot={handleNavRoot}',
+    'onNavComplex={handleNavComplex}',
+    'onNavBuilding={handleNavBuilding}',
+    'isPrincessTrioBuildingId={isPrincessTrioBuildingId}',
+    'getPrincessOriginPrefix={getPrincessOriginPrefix}',
+  ]) {
+    assert.ok(block.includes(prop), `Missing prop binding in <PropertyHeader>: ${prop}`);
+  }
+});
+
+check('21. PropertyListView.tsx no longer contains TOP HEADER & BREADCRUMBS, All Complexes, or inventory-search-input', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(!src.includes('TOP HEADER & BREADCRUMBS'), 'Parent still contains TOP HEADER & BREADCRUMBS');
+  assert.ok(!src.includes('All Complexes'), 'Parent still contains All Complexes');
+  assert.ok(!src.includes('inventory-search-input'), 'Parent still contains inventory-search-input');
+});
+
+check('22. PropertyListView.tsx keeps navLevel, searchQuery, searchInputRef, memos, nav handlers, and Princess predicates alongside PropertyHeader', () => {
+  assert.ok(fs.existsSync(headerPath), 'PropertyHeader.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  for (const sym of [
+    'const [navLevel, setNavLevelState] =',
+    'const [searchQuery, setSearchQuery] =',
+    'const searchInputRef =',
+    'const activeComplex = useMemo(',
+    'const activeBuilding = useMemo(',
+    'const activeUnit = useMemo(',
+    'const handleNavRoot =',
+    'const handleNavComplex =',
+    'const handleNavBuilding =',
+    'const isPrincessTrioBuildingId =',
+    'const getPrincessOriginPrefix =',
+  ]) {
+    assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
+  }
+});
+
+check('23. Line-count arithmetic: parent shrank by 75-105 lines from 3,332 and PropertyHeader.tsx is 100-140 lines', () => {
+  assert.ok(fs.existsSync(headerPath), 'PropertyHeader.tsx does not exist');
+  const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
+  const newLines = fs.readFileSync(headerPath, 'utf8').split('\n').length - 1;
+  const shrunk = 3332 - parentLines;
+  assert.ok(shrunk >= 75 && shrunk <= 105, `Expected parent to shrink by 75-105 lines, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(newLines >= 100 && newLines <= 140, `Expected PropertyHeader.tsx to be 100-140 lines, got ${newLines}`);
+});
+
+check('24. Moved JSX in PropertyHeader.tsx is byte-identical to eba729a lines 846-943 after prop renames', () => {
+  assert.ok(fs.existsSync(headerPath), 'PropertyHeader.tsx does not exist');
+  const oldFile = execFileSync('git', ['show', 'eba729a:components/properties/PropertyListView.tsx'], { encoding: 'utf8' });
+  const oldLines = oldFile.split('\n').slice(845, 943); // lines 846..943 (1-based)
+  const oldInner = oldLines
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n')
+    .replaceAll('handleNavRoot', 'onNavRoot')
+    .replaceAll('handleNavComplex', 'onNavComplex')
+    .replaceAll('handleNavBuilding', 'onNavBuilding')
+    .replaceAll('setSearchQuery(e.target.value)', 'onSearchQueryChange(e.target.value)')
+    .replaceAll("setSearchQuery('')", "onSearchQueryChange('')");
+
+  const newSrc = fs.readFileSync(headerPath, 'utf8');
+  const startIdx = newSrc.indexOf('{/* 1. TOP HEADER & BREADCRUMBS */}');
+  assert.ok(startIdx !== -1, 'Could not find {/* 1. TOP HEADER & BREADCRUMBS */} in PropertyHeader.tsx');
+  const endIdx = newSrc.lastIndexOf('</div>');
+  assert.ok(endIdx !== -1, 'Could not find closing </div> in PropertyHeader.tsx');
+  const newInner = newSrc
+    .slice(startIdx, endIdx + '</div>'.length)
+    .split('\n')
+    .map((l) => l.replace(/^ {4}/, ''))
+    .join('\n');
+
+  assert.equal(newInner, oldInner, 'Moved JSX does not match eba729a lines 846-943 after renames');
 });
 
 console.log(`\nPropertyListSplit Tests: ${passes} Passed, ${failures} Failed`);
