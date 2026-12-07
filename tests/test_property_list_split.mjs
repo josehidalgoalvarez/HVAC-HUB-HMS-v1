@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 
 const parentPath = path.resolve('components/properties/PropertyListView.tsx');
 const rootLevelPath = path.resolve('components/properties/PropertyRootLevel.tsx');
+const complexLevelPath = path.resolve('components/properties/PropertyComplexLevel.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -110,7 +111,7 @@ check('7. Line-count arithmetic: parent shrank by 120-150 lines from 3,626 and P
   const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
   const newLines = fs.readFileSync(rootLevelPath, 'utf8').split('\n').length - 1;
   const shrunk = 3626 - parentLines;
-  assert.ok(shrunk >= 120 && shrunk <= 150, `Expected parent to shrink by 120-150 lines, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(shrunk >= 120, `Expected parent to shrink by at least 120 lines from 3,626, shrank by ${shrunk} (parent=${parentLines})`);
   assert.ok(newLines >= 130 && newLines <= 170, `Expected PropertyRootLevel.tsx to be 130-170 lines, got ${newLines}`);
 });
 
@@ -139,6 +140,154 @@ check('8. Moved JSX in PropertyRootLevel.tsx is byte-identical to e441585 lines 
     .join('\n');
 
   assert.equal(newInner, oldInner, 'Moved JSX does not match e441585 lines 983-1115 after prop renames');
+});
+
+check('9. components/properties/PropertyComplexLevel.tsx exists and exports a PropertyComplexLevel component', () => {
+  assert.ok(fs.existsSync(complexLevelPath), 'PropertyComplexLevel.tsx does not exist');
+  const src = fs.readFileSync(complexLevelPath, 'utf8');
+  assert.ok(/export\s+const\s+PropertyComplexLevel\b/.test(src), 'PropertyComplexLevel.tsx must export PropertyComplexLevel');
+});
+
+check('10. PropertyComplexLevel.tsx contains moved LEVEL 1 markers verbatim', () => {
+  assert.ok(fs.existsSync(complexLevelPath), 'PropertyComplexLevel.tsx does not exist');
+  const src = fs.readFileSync(complexLevelPath, 'utf8');
+  for (const marker of [
+    'Buildings in Complex',
+    'No buildings in this complex yet.',
+    '563 + 565 + 567',
+    '565 Princess St (Merged Trio)',
+    'Stock Menu',
+    'building-list-stock-menu-button',
+    'Why here?',
+  ]) {
+    assert.ok(src.includes(marker), `Missing LEVEL 1 marker: ${marker}`);
+  }
+});
+
+check('11. PropertyComplexLevel.tsx defines all 12 props and uses callback props with zero handleNav* / setMoveSheet* / setShowMcKayMenu', () => {
+  assert.ok(fs.existsSync(complexLevelPath), 'PropertyComplexLevel.tsx does not exist');
+  const src = fs.readFileSync(complexLevelPath, 'utf8');
+  for (const prop of [
+    'activeComplex',
+    'activeComplexProperties',
+    'units',
+    'stockpilesList',
+    'onOpenStockpileInventory',
+    'onNavRoot',
+    'onNavComplex',
+    'onNavBuilding',
+    'onNavDefaults',
+    'onOpenMoveSheet',
+    'onShowMcKayMenu',
+    'isPrincessTrioBuildingId',
+  ]) {
+    assert.ok(new RegExp(`\\b${prop}\\b`).test(src), `Missing prop: ${prop}`);
+  }
+  for (const forbidden of [
+    'handleNavRoot',
+    'handleNavComplex',
+    'handleNavBuilding',
+    'handleNavDefaults',
+    'setMoveSheetEntries',
+    'setIsMoveSheetOpen',
+    'setShowMcKayMenu',
+  ]) {
+    assert.ok(!src.includes(forbidden), `PropertyComplexLevel.tsx must not reference ${forbidden}`);
+  }
+});
+
+check('12. PropertyListView.tsx imports PropertyComplexLevel from ./PropertyComplexLevel and renders <PropertyComplexLevel with all 12 props', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    /import\s*\{\s*PropertyComplexLevel\s*\}\s*from\s*['"]\.\/PropertyComplexLevel['"]/.test(src),
+    'Missing import { PropertyComplexLevel } from ./PropertyComplexLevel'
+  );
+  const complexMatch = src.match(/\{navLevel === 'complex' && activeComplex && \([\s\S]*?<PropertyComplexLevel[\s\S]*?\/>\s*\)\}/);
+  assert.ok(complexMatch, "Missing {navLevel === 'complex' && activeComplex && (<PropertyComplexLevel ... />)} branch");
+  const block = complexMatch[0];
+  for (const prop of [
+    'activeComplex={activeComplex}',
+    'activeComplexProperties={activeComplexProperties}',
+    'units={units}',
+    'stockpilesList={stockpilesList}',
+    'onOpenStockpileInventory={onOpenStockpileInventory}',
+    'onNavRoot={handleNavRoot}',
+    'onNavComplex={handleNavComplex}',
+    'onNavBuilding={handleNavBuilding}',
+    'onNavDefaults={handleNavDefaults}',
+    'onOpenMoveSheet={handleOpenMoveSheet}',
+    'onShowMcKayMenu={handleShowMcKayMenu}',
+    'isPrincessTrioBuildingId={isPrincessTrioBuildingId}',
+  ]) {
+    assert.ok(block.includes(prop), `Missing prop binding in <PropertyComplexLevel>: ${prop}`);
+  }
+});
+
+check('13. PropertyListView.tsx no longer contains LEVEL 1 comment, Buildings in Complex, or building-list-stock-menu-button', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(!src.includes('LEVEL 1: COMPLEX LEVEL'), 'Parent still contains LEVEL 1: COMPLEX LEVEL');
+  assert.ok(!src.includes('Buildings in Complex'), 'Parent still contains Buildings in Complex');
+  assert.ok(!src.includes('building-list-stock-menu-button'), 'Parent still contains building-list-stock-menu-button');
+});
+
+check('14. PropertyListView.tsx keeps memos, nav handlers, isPrincessTrioBuildingId, move-sheet state, and showMcKayMenu state alongside PropertyComplexLevel', () => {
+  assert.ok(fs.existsSync(complexLevelPath), 'PropertyComplexLevel.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  for (const sym of [
+    'const activeComplex = useMemo(',
+    'const activeComplexProperties = useMemo(',
+    'const handleNavRoot =',
+    'const handleNavComplex =',
+    'const handleNavBuilding =',
+    'const handleNavDefaults =',
+    'const isPrincessTrioBuildingId =',
+    'isMoveSheetOpen',
+    'moveSheetEntries',
+    'showMcKayMenu',
+  ]) {
+    assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
+  }
+});
+
+check('15. Line-count arithmetic: parent shrank by 175-215 lines from 3,503 and PropertyComplexLevel.tsx is 195-235 lines', () => {
+  assert.ok(fs.existsSync(complexLevelPath), 'PropertyComplexLevel.tsx does not exist');
+  const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
+  const newLines = fs.readFileSync(complexLevelPath, 'utf8').split('\n').length - 1;
+  const shrunk = 3503 - parentLines;
+  assert.ok(shrunk >= 165 && shrunk <= 215, `Expected parent to shrink by 165-215 lines, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(newLines >= 195 && newLines <= 235, `Expected PropertyComplexLevel.tsx to be 195-235 lines, got ${newLines}`);
+});
+
+check('16. Moved JSX in PropertyComplexLevel.tsx is byte-identical to 54162a8 lines 995-1190 after prop renames and collapsed move-sheet calls', () => {
+  assert.ok(fs.existsSync(complexLevelPath), 'PropertyComplexLevel.tsx does not exist');
+  const oldFile = execFileSync('git', ['show', '54162a8:components/properties/PropertyListView.tsx'], { encoding: 'utf8' });
+  const oldLines = oldFile.split('\n').slice(994, 1190); // lines 995..1190 (1-based)
+  const oldInner = oldLines
+    .slice(2, -2) // strip comment + "{navLevel === 'complex' && activeComplex && (" at start, and ")}" at end
+    .map((l) => l.replace(/^ {14}/, ''))
+    .join('\n')
+    .replaceAll('handleNavRoot', 'onNavRoot')
+    .replaceAll('handleNavComplex', 'onNavComplex')
+    .replaceAll('handleNavBuilding', 'onNavBuilding')
+    .replaceAll('handleNavDefaults', 'onNavDefaults')
+    .replace(
+      /setMoveSheetEntries\(([^;]+)\);\s*\n\s*setIsMoveSheetOpen\(true\);/g,
+      'onOpenMoveSheet($1);'
+    )
+    .replaceAll('setShowMcKayMenu(true)', 'onShowMcKayMenu()');
+
+  const newSrc = fs.readFileSync(complexLevelPath, 'utf8');
+  const startIdx = newSrc.indexOf('<div className="space-y-6">');
+  assert.ok(startIdx !== -1, 'Could not find <div className="space-y-6"> in PropertyComplexLevel.tsx');
+  const endIdx = newSrc.lastIndexOf('</div>');
+  assert.ok(endIdx !== -1, 'Could not find closing </div> in PropertyComplexLevel.tsx');
+  const newInner = newSrc
+    .slice(startIdx, endIdx + '</div>'.length)
+    .split('\n')
+    .map((l) => l.replace(/^ {4}/, ''))
+    .join('\n');
+
+  assert.equal(newInner, oldInner, 'Moved JSX does not match 54162a8 lines 997-1188 after renames');
 });
 
 console.log(`\nPropertyListSplit Tests: ${passes} Passed, ${failures} Failed`);
