@@ -8,6 +8,7 @@ const buildingDetailsPath = path.resolve('components/properties/PropertyBuilding
 const inventoryListPath = path.resolve('components/properties/PropertyInventoryList.tsx');
 const unitHistoryPath = path.resolve('components/properties/PropertyUnitHistory.tsx');
 const storageCardPath = path.resolve('components/properties/PropertyStorageCard.tsx');
+const houseHeaderCardPath = path.resolve('components/properties/PropertyHouseHeaderCard.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -181,7 +182,7 @@ check('13. PropertyDetailView.tsx no longer contains Equipment Inventory, Rating
   assert.ok(!src.includes('Install Date'), 'Parent still contains Install Date');
 });
 
-check('14. PropertyDetailView.tsx keeps property/propertyAppliances useData destructure, onApplianceClick, header, house header card, edit-image modal, PropertyBuildingDetails, and move sheet alongside PropertyInventoryList', () => {
+check('14. PropertyDetailView.tsx keeps property/propertyAppliances useData destructure, onApplianceClick, header, edit-image modal, PropertyBuildingDetails, and move sheet alongside PropertyInventoryList', () => {
   assert.ok(fs.existsSync(inventoryListPath), 'PropertyInventoryList.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -189,7 +190,6 @@ check('14. PropertyDetailView.tsx keeps property/propertyAppliances useData dest
     'const propertyAppliances = appliances.filter',
     'onApplianceClick,',
     'Property Equipment',
-    'House Header Card',
     'isEditingImage',
     '<PropertyBuildingDetails',
     '<BuildingMoveReferenceSheet',
@@ -287,14 +287,13 @@ check('21. PropertyDetailView.tsx no longer contains Unit History, Select unit f
   assert.ok(!src.includes('<UnitHistorySection'), 'Parent still contains <UnitHistorySection');
 });
 
-check('22. PropertyDetailView.tsx keeps property/units/appliances useData destructure, selectedHistoryUnitId state, header, house header card, edit-image modal, PropertyBuildingDetails, PropertyInventoryList, and move sheet alongside PropertyUnitHistory', () => {
+check('22. PropertyDetailView.tsx keeps property/units/appliances useData destructure, selectedHistoryUnitId state, header, edit-image modal, PropertyBuildingDetails, PropertyInventoryList, and move sheet alongside PropertyUnitHistory', () => {
   assert.ok(fs.existsSync(unitHistoryPath), 'PropertyUnitHistory.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
     'const { getProperty, appliances, updateProperty, units } = useData();',
     'const [selectedHistoryUnitId, setSelectedHistoryUnitId] = useState<string>',
     'Property Equipment',
-    'House Header Card',
     'isEditingImage',
     '<PropertyBuildingDetails',
     '<PropertyInventoryList',
@@ -395,7 +394,7 @@ check('29. PropertyDetailView.tsx no longer contains McKay Storage Depot, proper
   assert.ok(!src.includes('Location Stock & Inventory'), 'Parent still contains Location Stock & Inventory');
 });
 
-check('30. PropertyDetailView.tsx keeps property, resolution memo, isPrincessTrio memo, showMcKayMenu state, header, house header card, edit-image modal, PropertyBuildingDetails, PropertyInventoryList, PropertyUnitHistory, and move sheet alongside PropertyStorageCard', () => {
+check('30. PropertyDetailView.tsx keeps property, resolution memo, isPrincessTrio memo, showMcKayMenu state, header, edit-image modal, PropertyBuildingDetails, PropertyInventoryList, PropertyUnitHistory, and move sheet alongside PropertyStorageCard', () => {
   assert.ok(fs.existsSync(storageCardPath), 'PropertyStorageCard.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -404,7 +403,6 @@ check('30. PropertyDetailView.tsx keeps property, resolution memo, isPrincessTri
     'isPrincessTrio',
     'showMcKayMenu',
     'Property Equipment',
-    'House Header Card',
     'isEditingImage',
     '<PropertyBuildingDetails',
     '<PropertyInventoryList',
@@ -446,6 +444,119 @@ check('32. Moved JSX in PropertyStorageCard.tsx is byte-identical to 43adff6 lin
     .replaceAll('onOpenMcKayMenu()', 'setShowMcKayMenu(true)');
 
   assert.equal(newInner, oldInner, 'Moved JSX does not match 43adff6 lines 213-339');
+});
+
+console.log('\n--- PropertyDetailView Split Tests (Rank 11 Run 5: House Header Card) ---');
+
+check('33. components/properties/PropertyHouseHeaderCard.tsx exists and exports a PropertyHouseHeaderCard component', () => {
+  assert.ok(fs.existsSync(houseHeaderCardPath), 'PropertyHouseHeaderCard.tsx does not exist');
+  const src = fs.readFileSync(houseHeaderCardPath, 'utf8');
+  assert.ok(/export\s+const\s+PropertyHouseHeaderCard\b/.test(src), 'PropertyHouseHeaderCard.tsx must export PropertyHouseHeaderCard');
+});
+
+check('34. PropertyHouseHeaderCard.tsx contains moved House Header Card markers verbatim', () => {
+  assert.ok(fs.existsSync(houseHeaderCardPath), 'PropertyHouseHeaderCard.tsx does not exist');
+  const src = fs.readFileSync(houseHeaderCardPath, 'utf8');
+  for (const marker of [
+    'House Header Card',
+    'Why here?',
+    'property-detail-storage-button',
+    'External Super (Not Jose)',
+    'Storage Node (Central)',
+  ]) {
+    assert.ok(src.includes(marker), `Missing House Header Card marker: ${marker}`);
+  }
+});
+
+check('35. PropertyHouseHeaderCard.tsx defines all 8 props and has zero useData / getProperty / updateProperty', () => {
+  assert.ok(fs.existsSync(houseHeaderCardPath), 'PropertyHouseHeaderCard.tsx does not exist');
+  const src = fs.readFileSync(houseHeaderCardPath, 'utf8');
+  assert.ok(/\bproperty:\s*Property\b/.test(src), 'Missing property: Property prop');
+  assert.ok(/\bisEditMode:\s*boolean\b/.test(src), 'Missing isEditMode: boolean prop');
+  assert.ok(/\bisPrincessTrio:\s*boolean\b/.test(src), 'Missing isPrincessTrio: boolean prop');
+  assert.ok(/\bresolution:\s*ReturnType<typeof resolveBuildingStockpile>/.test(src), 'Missing resolution prop');
+  assert.ok(/\bonOpenStockpileInventory\?:\s*\(stockpileId:\s*number\s*\|\s*string\)\s*=>\s*void\b/.test(src), 'Missing onOpenStockpileInventory prop');
+  assert.ok(/\bonEditImage:\s*\(\)\s*=>\s*void\b/.test(src), 'Missing onEditImage: () => void prop');
+  assert.ok(/\bonOpenMoveSheet:\s*\(\)\s*=>\s*void\b/.test(src), 'Missing onOpenMoveSheet: () => void prop');
+  assert.ok(/\bonOpenMcKayMenu:\s*\(\)\s*=>\s*void\b/.test(src), 'Missing onOpenMcKayMenu: () => void prop');
+  for (const forbidden of ['useData', 'getProperty', 'updateProperty']) {
+    assert.ok(!src.includes(forbidden), `PropertyHouseHeaderCard.tsx must not reference ${forbidden}`);
+  }
+});
+
+check('36. PropertyDetailView.tsx imports PropertyHouseHeaderCard from ./PropertyHouseHeaderCard and renders <PropertyHouseHeaderCard with all 8 props', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    /import\s*\{\s*PropertyHouseHeaderCard\s*\}\s*from\s*['"]\.\/PropertyHouseHeaderCard['"]/.test(src),
+    'Missing import { PropertyHouseHeaderCard } from ./PropertyHouseHeaderCard'
+  );
+  assert.ok(
+    src.includes('<PropertyHouseHeaderCard property={property} isEditMode={isEditMode} isPrincessTrio={isPrincessTrio} resolution={resolution} onOpenStockpileInventory={onOpenStockpileInventory} onEditImage={() => setIsEditingImage(true)} onOpenMoveSheet={() => setIsMoveSheetOpen(true)} onOpenMcKayMenu={() => setShowMcKayMenu(true)} />'),
+    'Missing <PropertyHouseHeaderCard ... /> render with all 8 props'
+  );
+});
+
+check('37. PropertyDetailView.tsx no longer contains House Header Card, Why here?, property-detail-storage-button, or External Super (Not Jose)', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(!src.includes('House Header Card'), 'Parent still contains House Header Card');
+  assert.ok(!src.includes('Why here?'), 'Parent still contains Why here?');
+  assert.ok(!src.includes('property-detail-storage-button'), 'Parent still contains property-detail-storage-button');
+  assert.ok(!src.includes('External Super (Not Jose)'), 'Parent still contains External Super (Not Jose)');
+});
+
+check('38. PropertyDetailView.tsx keeps property, isEditMode, isPrincessTrio memo, resolution memo, sticky header (Property Equipment), edit-image modal, PropertyStorageCard, PropertyBuildingDetails, PropertyInventoryList, PropertyUnitHistory, and move sheet alongside PropertyHouseHeaderCard', () => {
+  assert.ok(fs.existsSync(houseHeaderCardPath), 'PropertyHouseHeaderCard.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  for (const sym of [
+    'const property = getProperty(propertyId);',
+    'isEditMode,',
+    'isPrincessTrio',
+    'resolveBuildingStockpile(property, stockpilesList)',
+    'Property Equipment',
+    'isEditingImage',
+    '<PropertyStorageCard',
+    '<PropertyBuildingDetails',
+    '<PropertyInventoryList',
+    '<PropertyUnitHistory',
+    '<BuildingMoveReferenceSheet',
+  ]) {
+    assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
+  }
+});
+
+check('39. Line-count arithmetic: parent shrank by at least 85 lines from 294 and PropertyHouseHeaderCard.tsx is 105-125 lines', () => {
+  assert.ok(fs.existsSync(houseHeaderCardPath), 'PropertyHouseHeaderCard.tsx does not exist');
+  const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
+  const newLines = fs.readFileSync(houseHeaderCardPath, 'utf8').split('\n').length - 1;
+  const shrunk = 294 - parentLines;
+  assert.ok(shrunk >= 85, `Expected parent to shrink by at least 85 lines from 294, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(newLines >= 105 && newLines <= 125, `Expected PropertyHouseHeaderCard.tsx to be 105-125 lines, got ${newLines}`);
+});
+
+check('40. Moved JSX in PropertyHouseHeaderCard.tsx is byte-identical to f31747c lines 120-212 (after callback renames)', () => {
+  assert.ok(fs.existsSync(houseHeaderCardPath), 'PropertyHouseHeaderCard.tsx does not exist');
+  const oldFile = execFileSync('git', ['show', 'f31747c:components/properties/PropertyDetailView.tsx'], { encoding: 'utf8' });
+  const oldInner = oldFile
+    .split('\n')
+    .slice(119, 212) // lines 120..212 (1-based)
+    .map((l) => l.replace(/^ {8}/, ''))
+    .join('\n');
+
+  const newSrc = fs.readFileSync(houseHeaderCardPath, 'utf8');
+  const startIdx = newSrc.indexOf('{/* House Header Card */}');
+  assert.ok(startIdx !== -1, 'Could not find {/* House Header Card */} in PropertyHouseHeaderCard.tsx');
+  const endIdx = newSrc.lastIndexOf('</div>\n    </>');
+  assert.ok(endIdx !== -1, 'Could not find closing </div> in PropertyHouseHeaderCard.tsx');
+  const newInner = newSrc
+    .slice(startIdx, endIdx + '</div>'.length)
+    .split('\n')
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n')
+    .replaceAll('onEditImage()', 'setIsEditingImage(true)')
+    .replaceAll('onOpenMoveSheet()', 'setIsMoveSheetOpen(true)')
+    .replaceAll('onOpenMcKayMenu()', 'setShowMcKayMenu(true)');
+
+  assert.equal(newInner, oldInner, 'Moved JSX does not match f31747c lines 120-212');
 });
 
 console.log(`\nPropertyDetailSplit Tests: ${passes} Passed, ${failures} Failed`);
