@@ -79,6 +79,7 @@ assertTest(str_contains($utilsContent, "case 'water_heater':"), "3.6 Defines rel
 echo "\n--- 4. Expandable Accordion Menus (PropertyListView.tsx) ---\n";
 $propListView = file_get_contents(__DIR__ . '/../components/properties/PropertyListView.tsx');
 $modalsView = file_get_contents(__DIR__ . '/../components/properties/PropertyListModals.tsx');
+$defaultsView = file_get_contents(__DIR__ . '/../components/properties/PropertyDefaultsLevel.tsx');
 
 assertTest(str_contains($propListView, 'expandedSetIds'), "4.1 PropertyListView tracks expandedSetIds state", $passes, $failures);
 assertTest(str_contains($propListView, 'expandedApplianceKeys'), "4.2 PropertyListView tracks expandedApplianceKeys state", $passes, $failures);
@@ -101,8 +102,8 @@ assertTest(str_contains($modalsView, 'TRADE_APPLIANCE_TYPES'), "5.5 Modal 6 rend
 // 6. View Mode Spec Display — Hide What Doesn't Apply
 // -------------------------------------------------------------
 echo "\n--- 6. Spec Display — Hide Irrelevant & Blank Fields ---\n";
-assertTest(str_contains($propListView, 'getVisibleSpecFields'), "6.1 PropertyListView calls getVisibleSpecFields in view mode", $passes, $failures);
-assertTest(str_contains($propListView, 'visibleSpecs.map'), "6.2 PropertyListView iterates only over visibleSpecs", $passes, $failures);
+assertTest(str_contains($defaultsView, 'getVisibleSpecFields'), "6.1 PropertyListView calls getVisibleSpecFields in view mode", $passes, $failures);
+assertTest(str_contains($defaultsView, 'visibleSpecs.map'), "6.2 PropertyListView iterates only over visibleSpecs", $passes, $failures);
 assertTest(!str_contains($propListView, "{appItem.specs?.filterSize || '—'}"), "6.3 PropertyListView removed static empty/placeholder '—' filterSize row", $passes, $failures);
 assertTest(!str_contains($propListView, "{appItem.specs?.fuelType || '—'}"), "6.4 PropertyListView removed static empty/placeholder '—' fuelType row", $passes, $failures);
 
@@ -113,8 +114,8 @@ echo "\n--- 7. Edit Form Full Inputs & Manual Link Rendering ---\n";
 assertTest(str_contains($modalsView, 'getEditFormFieldsForType'), "7.1 PropertyListView uses getEditFormFieldsForType in Edit Spec Modal", $passes, $failures);
 assertTest(str_contains($propListView, 'editSpecForm.manualUrl'), "7.2 Edit Spec Modal includes manualUrl input", $passes, $failures);
 assertTest(str_contains($modalsView, 'Manual Reference URL'), "7.3 Edit Spec Modal has Manual Reference URL field with test link", $passes, $failures);
-assertTest(str_contains($propListView, 'Manual'), "7.4 View mode renders 'Manual' link when manualUrl is present", $passes, $failures);
-assertTest(str_contains($propListView, 'menu_book'), "7.5 View mode displays menu_book icon for manual link", $passes, $failures);
+assertTest(str_contains($defaultsView, 'Manual'), "7.4 View mode renders 'Manual' link when manualUrl is present", $passes, $failures);
+assertTest(str_contains($defaultsView, 'menu_book'), "7.5 View mode displays menu_book icon for manual link", $passes, $failures);
 
 // -------------------------------------------------------------
 // Summary

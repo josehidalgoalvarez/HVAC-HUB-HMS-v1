@@ -10,6 +10,7 @@ const headerPath = path.resolve('components/properties/PropertyHeader.tsx');
 const buildingLevelPath = path.resolve('components/properties/PropertyBuildingLevel.tsx');
 const unitLevelPath = path.resolve('components/properties/PropertyUnitLevel.tsx');
 const modalsPath = path.resolve('components/properties/PropertyListModals.tsx');
+const defaultsLevelPath = path.resolve('components/properties/PropertyDefaultsLevel.tsx');
 const polishSuitePath = path.resolve('tests/verify_defaults_library_polish.php');
 
 let passes = 0;
@@ -938,12 +939,12 @@ check('46. PropertyListView.tsx keeps all 14 modal useState lines, all 6 handler
   }
 });
 
-check('47. Line-count arithmetic: parent shrank by 655-700 lines from 2,164 and PropertyListModals.tsx is 740-815 lines', () => {
+check('47. Line-count arithmetic: parent shrank by at least 655 lines from 2,164 and PropertyListModals.tsx is 740-815 lines', () => {
   assert.ok(fs.existsSync(modalsPath), 'PropertyListModals.tsx does not exist');
   const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
   const newLines = fs.readFileSync(modalsPath, 'utf8').split('\n').length - 1;
   const shrunk = 2164 - parentLines;
-  assert.ok(shrunk >= 655 && shrunk <= 700, `Expected parent to shrink by 655-700 lines, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(shrunk >= 655, `Expected parent to shrink by at least 655 lines from 2,164, shrank by ${shrunk} (parent=${parentLines})`);
   assert.ok(newLines >= 740 && newLines <= 815, `Expected PropertyListModals.tsx to be 740-815 lines, got ${newLines}`);
 });
 
@@ -984,6 +985,204 @@ check('49. tests/verify_defaults_library_polish.php reads PropertyListModals.tsx
   }
   for (const parentPin of ['addApplianceModalSet', 'handleStartAddAppliance', 'editSpecForm.manualUrl']) {
     assert.ok(polishSrc.includes(`str_contains($propListView, '${parentPin}')`), `Pin ${parentPin} must stay on $propListView`);
+  }
+});
+
+check('50. components/properties/PropertyDefaultsLevel.tsx exists and exports a PropertyDefaultsLevel component', () => {
+  assert.ok(fs.existsSync(defaultsLevelPath), 'PropertyDefaultsLevel.tsx does not exist');
+  const src = fs.readFileSync(defaultsLevelPath, 'utf8');
+  assert.ok(/export\s+const\s+PropertyDefaultsLevel\b/.test(src), 'PropertyDefaultsLevel.tsx must export PropertyDefaultsLevel');
+});
+
+check('51. PropertyDefaultsLevel.tsx contains moved LEVEL 4 markers verbatim', () => {
+  assert.ok(fs.existsSync(defaultsLevelPath), 'PropertyDefaultsLevel.tsx does not exist');
+  const src = fs.readFileSync(defaultsLevelPath, 'utf8');
+  for (const marker of [
+    'Appliance Defaults Library',
+    'Standard Appliances &amp; Specifications',
+    'Expand All',
+    'Collapse All',
+    'All Sections (',
+    'No specifications entered yet',
+    'Manual Reference',
+    'Specs Pending',
+  ]) {
+    assert.ok(src.includes(marker), `Missing LEVEL 4 marker: ${marker}`);
+  }
+});
+
+check('52. PropertyDefaultsLevel.tsx defines all 20 props and uses on* callbacks with zero forbidden parent handler refs', () => {
+  assert.ok(fs.existsSync(defaultsLevelPath), 'PropertyDefaultsLevel.tsx does not exist');
+  const src = fs.readFileSync(defaultsLevelPath, 'utf8');
+  for (const prop of [
+    'selectedComplexId',
+    'complexes',
+    'defaultSets',
+    'groupedDefaultSets',
+    'defaultsSectionFilter',
+    'expandedSetIds',
+    'expandedApplianceKeys',
+    'setDefaultsSectionFilter',
+    'onNavComplex',
+    'onNavRoot',
+    'onExpandAllSets',
+    'onCollapseAllSets',
+    'onToggleSetExpanded',
+    'onToggleApplianceExpanded',
+    'onStartAddAppliance',
+    'onStartEditSet',
+    'onStartApplyDefaultSet',
+    'onStartEditApplianceSpec',
+    'onRemoveApplianceFromSet',
+    'getApplianceIcon',
+  ]) {
+    assert.ok(new RegExp(`\\b${prop}\\b`).test(src), `Missing prop: ${prop}`);
+  }
+  for (const forbidden of [
+    'handleNavComplex',
+    'handleNavRoot',
+    'handleExpandAllSets',
+    'handleCollapseAllSets',
+    'toggleSetExpanded',
+    'toggleApplianceExpanded',
+    'handleStartAddAppliance',
+    'handleStartEditSet',
+    'handleStartApplyDefaultSet',
+    'handleStartEditApplianceSpec',
+    'handleRemoveApplianceFromSet',
+  ]) {
+    assert.ok(!src.includes(forbidden), `PropertyDefaultsLevel.tsx must not reference ${forbidden}`);
+  }
+});
+
+check('53. PropertyListView.tsx imports PropertyDefaultsLevel from ./PropertyDefaultsLevel and renders <PropertyDefaultsLevel with all 20 props', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    /import\s*\{\s*PropertyDefaultsLevel\s*\}\s*from\s*['"]\.\/PropertyDefaultsLevel['"]/.test(src),
+    'Missing import { PropertyDefaultsLevel } from ./PropertyDefaultsLevel'
+  );
+  const defMatch = src.match(/\{navLevel === 'defaults' && \([\s\S]*?<PropertyDefaultsLevel[\s\S]*?\/>\s*\)\}/);
+  assert.ok(defMatch, "Missing {navLevel === 'defaults' && (<PropertyDefaultsLevel ... />)} branch");
+  const block = defMatch[0];
+  for (const prop of [
+    'selectedComplexId={selectedComplexId}',
+    'complexes={complexes}',
+    'defaultSets={defaultSets}',
+    'groupedDefaultSets={groupedDefaultSets}',
+    'defaultsSectionFilter={defaultsSectionFilter}',
+    'expandedSetIds={expandedSetIds}',
+    'expandedApplianceKeys={expandedApplianceKeys}',
+    'setDefaultsSectionFilter={setDefaultsSectionFilter}',
+    'onNavComplex={handleNavComplex}',
+    'onNavRoot={handleNavRoot}',
+    'onExpandAllSets={handleExpandAllSets}',
+    'onCollapseAllSets={handleCollapseAllSets}',
+    'onToggleSetExpanded={toggleSetExpanded}',
+    'onToggleApplianceExpanded={toggleApplianceExpanded}',
+    'onStartAddAppliance={handleStartAddAppliance}',
+    'onStartEditSet={handleStartEditSet}',
+    'onStartApplyDefaultSet={handleStartApplyDefaultSet}',
+    'onStartEditApplianceSpec={handleStartEditApplianceSpec}',
+    'onRemoveApplianceFromSet={handleRemoveApplianceFromSet}',
+    'getApplianceIcon={getApplianceIcon}',
+  ]) {
+    assert.ok(block.includes(prop), `Missing prop binding in <PropertyDefaultsLevel>: ${prop}`);
+  }
+});
+
+check('54. PropertyListView.tsx no longer contains LEVEL 4 comment, Appliance Defaults Library, Standard Appliances & Specifications, or Specs Pending', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(!src.includes('LEVEL 4: APPLIANCE DEFAULTS LIBRARY'), 'Parent still contains LEVEL 4: APPLIANCE DEFAULTS LIBRARY');
+  assert.ok(!src.includes('Appliance Defaults Library'), 'Parent still contains Appliance Defaults Library');
+  assert.ok(!src.includes('Standard Appliances &amp; Specifications'), 'Parent still contains Standard Appliances &amp; Specifications');
+  assert.ok(!src.includes('Specs Pending'), 'Parent still contains Specs Pending');
+});
+
+check('55. PropertyListView.tsx keeps state, memos, handlers, getApplianceIcon, and PropertyListModals render alongside PropertyDefaultsLevel', () => {
+  assert.ok(fs.existsSync(defaultsLevelPath), 'PropertyDefaultsLevel.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  for (const sym of [
+    'selectedComplexId',
+    'complexes',
+    'defaultSets',
+    'const groupedDefaultSets = useMemo(',
+    'defaultsSectionFilter',
+    'expandedSetIds',
+    'expandedApplianceKeys',
+    'const setDefaultsSectionFilter =',
+    'const handleNavRoot =',
+    'const handleNavComplex =',
+    'const handleExpandAllSets =',
+    'const handleCollapseAllSets =',
+    'const toggleSetExpanded =',
+    'const toggleApplianceExpanded =',
+    'const handleStartAddAppliance =',
+    'const handleStartEditSet =',
+    'const handleStartApplyDefaultSet =',
+    'const handleStartEditApplianceSpec =',
+    'const handleRemoveApplianceFromSet =',
+    'const getApplianceIcon =',
+    '<PropertyListModals',
+  ]) {
+    assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
+  }
+});
+
+check('56. Line-count arithmetic: parent shrank by 420-450 lines from 1,497 and PropertyDefaultsLevel.tsx is 460-500 lines', () => {
+  assert.ok(fs.existsSync(defaultsLevelPath), 'PropertyDefaultsLevel.tsx does not exist');
+  const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
+  const newLines = fs.readFileSync(defaultsLevelPath, 'utf8').split('\n').length - 1;
+  const shrunk = 1497 - parentLines;
+  assert.ok(shrunk >= 420 && shrunk <= 450, `Expected parent to shrink by 420-450 lines, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(newLines >= 460 && newLines <= 500, `Expected PropertyDefaultsLevel.tsx to be 460-500 lines, got ${newLines}`);
+});
+
+check('57. Moved JSX in PropertyDefaultsLevel.tsx is byte-identical to ea96f89 lines 992-1436 after eleven handler renames', () => {
+  assert.ok(fs.existsSync(defaultsLevelPath), 'PropertyDefaultsLevel.tsx does not exist');
+  const oldFile = execFileSync('git', ['show', 'ea96f89:components/properties/PropertyListView.tsx'], { encoding: 'utf8' });
+  const oldLines = oldFile.split('\n').slice(991, 1436); // lines 992..1436 (1-based)
+  const oldInner = oldLines
+    .slice(2, -1) // strip comment + "{navLevel === 'defaults' && (" at start, and ")}" at end
+    .map((l) => l.replace(/^ {14}/, ''))
+    .join('\n')
+    .replaceAll('handleNavComplex', 'onNavComplex')
+    .replaceAll('handleNavRoot', 'onNavRoot')
+    .replaceAll('handleExpandAllSets', 'onExpandAllSets')
+    .replaceAll('handleCollapseAllSets', 'onCollapseAllSets')
+    .replaceAll('toggleSetExpanded', 'onToggleSetExpanded')
+    .replaceAll('toggleApplianceExpanded', 'onToggleApplianceExpanded')
+    .replaceAll('handleStartAddAppliance', 'onStartAddAppliance')
+    .replaceAll('handleStartEditSet', 'onStartEditSet')
+    .replaceAll('handleStartApplyDefaultSet', 'onStartApplyDefaultSet')
+    .replaceAll('handleStartEditApplianceSpec', 'onStartEditApplianceSpec')
+    .replaceAll('handleRemoveApplianceFromSet', 'onRemoveApplianceFromSet');
+
+  const newSrc = fs.readFileSync(defaultsLevelPath, 'utf8');
+  const startIdx = newSrc.indexOf('<div className="space-y-6">');
+  assert.ok(startIdx !== -1, 'Could not find <div className="space-y-6"> in PropertyDefaultsLevel.tsx');
+  const endIdx = newSrc.lastIndexOf('</div>');
+  assert.ok(endIdx !== -1, 'Could not find closing </div> in PropertyDefaultsLevel.tsx');
+  const newInner = newSrc
+    .slice(startIdx, endIdx + '</div>'.length)
+    .split('\n')
+    .map((l) => l.replace(/^ {4}/, ''))
+    .join('\n');
+
+  assert.equal(newInner, oldInner, 'Moved JSX does not match ea96f89 lines 994-1435 after renames');
+});
+
+check('58. tests/verify_defaults_library_polish.php reads PropertyDefaultsLevel.tsx for pins 6.1, 6.2, 7.4, 7.5 while keeping parent and modals pins intact', () => {
+  const polishSrc = fs.readFileSync(polishSuitePath, 'utf8');
+  assert.ok(polishSrc.includes('PropertyDefaultsLevel.tsx'), 'Polish suite must read PropertyDefaultsLevel.tsx');
+  assert.ok(polishSrc.includes('$defaultsView'), 'Polish suite must define $defaultsView');
+  for (const pin of ['getVisibleSpecFields', 'visibleSpecs.map', 'Manual', 'menu_book']) {
+    assert.ok(polishSrc.includes(`str_contains($defaultsView, '${pin}')`), `Pin ${pin} must read $defaultsView`);
+  }
+  for (const parentPin of ['expandedSetIds', 'addApplianceModalSet', 'handleStartAddAppliance', 'handleConfirmAddAppliance', 'editSpecForm.manualUrl']) {
+    assert.ok(polishSrc.includes(`str_contains($propListView, '${parentPin}')`), `Pin ${parentPin} must stay on $propListView`);
+  }
+  for (const modalPin of ['Add Appliance to Default Set', 'TRADE_APPLIANCE_TYPES', 'getEditFormFieldsForType', 'Manual Reference URL']) {
+    assert.ok(polishSrc.includes(`str_contains($modalsView, '${modalPin}')`), `Pin ${modalPin} must stay on $modalsView`);
   }
 });
 
