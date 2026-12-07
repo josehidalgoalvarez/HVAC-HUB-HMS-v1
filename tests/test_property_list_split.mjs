@@ -7,6 +7,7 @@ const parentPath = path.resolve('components/properties/PropertyListView.tsx');
 const rootLevelPath = path.resolve('components/properties/PropertyRootLevel.tsx');
 const complexLevelPath = path.resolve('components/properties/PropertyComplexLevel.tsx');
 const headerPath = path.resolve('components/properties/PropertyHeader.tsx');
+const buildingLevelPath = path.resolve('components/properties/PropertyBuildingLevel.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -395,12 +396,12 @@ check('22. PropertyListView.tsx keeps navLevel, searchQuery, searchInputRef, mem
   }
 });
 
-check('23. Line-count arithmetic: parent shrank by 75-105 lines from 3,332 and PropertyHeader.tsx is 100-140 lines', () => {
+check('23. Line-count arithmetic: parent shrank by at least 75 lines from 3,332 and PropertyHeader.tsx is 100-140 lines', () => {
   assert.ok(fs.existsSync(headerPath), 'PropertyHeader.tsx does not exist');
   const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
   const newLines = fs.readFileSync(headerPath, 'utf8').split('\n').length - 1;
   const shrunk = 3332 - parentLines;
-  assert.ok(shrunk >= 75 && shrunk <= 105, `Expected parent to shrink by 75-105 lines, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(shrunk >= 75, `Expected parent to shrink by at least 75 lines from 3,332, shrank by ${shrunk} (parent=${parentLines})`);
   assert.ok(newLines >= 100 && newLines <= 140, `Expected PropertyHeader.tsx to be 100-140 lines, got ${newLines}`);
 });
 
@@ -429,6 +430,176 @@ check('24. Moved JSX in PropertyHeader.tsx is byte-identical to eba729a lines 84
     .join('\n');
 
   assert.equal(newInner, oldInner, 'Moved JSX does not match eba729a lines 846-943 after renames');
+});
+
+check('25. components/properties/PropertyBuildingLevel.tsx exists and exports a PropertyBuildingLevel component', () => {
+  assert.ok(fs.existsSync(buildingLevelPath), 'PropertyBuildingLevel.tsx does not exist');
+  const src = fs.readFileSync(buildingLevelPath, 'utf8');
+  assert.ok(/export\s+const\s+PropertyBuildingLevel\b/.test(src), 'PropertyBuildingLevel.tsx must export PropertyBuildingLevel');
+});
+
+check('26. PropertyBuildingLevel.tsx contains moved LEVEL 2 markers verbatim', () => {
+  assert.ok(fs.existsSync(buildingLevelPath), 'PropertyBuildingLevel.tsx does not exist');
+  const src = fs.readFileSync(buildingLevelPath, 'utf8');
+  for (const marker of [
+    'Building Access History',
+    'building-failed-visits-banner',
+    'McKay Storage Depot',
+    'mckay-storage-menu-card',
+    'No units configured for this building yet.',
+    'Apartment Building Units',
+    'Separate Commercial Unit',
+    'Why here?',
+  ]) {
+    assert.ok(src.includes(marker), `Missing LEVEL 2 marker: ${marker}`);
+  }
+});
+
+check('27. PropertyBuildingLevel.tsx defines all 15 props and uses callback props with zero forbidden parent refs', () => {
+  assert.ok(fs.existsSync(buildingLevelPath), 'PropertyBuildingLevel.tsx does not exist');
+  const src = fs.readFileSync(buildingLevelPath, 'utf8');
+  for (const prop of [
+    'activeBuilding',
+    'activeBuildingUnits',
+    'isTrioMergedGroup',
+    'showMcKayMenu',
+    'stockpilesList',
+    'defaultSets',
+    'onOpenStockpileInventory',
+    'onPropertyClick',
+    'onNavBackToComplex',
+    'onNavUnit',
+    'onOpenMoveSheet',
+    'onShowMcKayMenu',
+    'onHideMcKayMenu',
+    'getPrincessOriginPrefix',
+    'getUnitAppliances',
+  ]) {
+    assert.ok(new RegExp(`\\b${prop}\\b`).test(src), `Missing prop: ${prop}`);
+  }
+  for (const forbidden of [
+    'handleNavComplex',
+    'handleNavUnit',
+    'setMoveSheetEntries',
+    'setIsMoveSheetOpen',
+    'setShowMcKayMenu',
+    'selectedComplexId',
+    'handleNavBuilding',
+    'isPrincessTrioBuildingId',
+  ]) {
+    assert.ok(!src.includes(forbidden), `PropertyBuildingLevel.tsx must not reference ${forbidden}`);
+  }
+});
+
+check('28. PropertyListView.tsx imports PropertyBuildingLevel from ./PropertyBuildingLevel and renders <PropertyBuildingLevel with all 15 props', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    /import\s*\{\s*PropertyBuildingLevel\s*\}\s*from\s*['"]\.\/PropertyBuildingLevel['"]/.test(src),
+    'Missing import { PropertyBuildingLevel } from ./PropertyBuildingLevel'
+  );
+  const bldMatch = src.match(/\{navLevel === 'building' && activeBuilding && \([\s\S]*?<PropertyBuildingLevel[\s\S]*?\/>\s*\)\}/);
+  assert.ok(bldMatch, "Missing {navLevel === 'building' && activeBuilding && (<PropertyBuildingLevel ... />)} branch");
+  const block = bldMatch[0];
+  for (const prop of [
+    'activeBuilding={activeBuilding}',
+    'activeBuildingUnits={activeBuildingUnits}',
+    'isTrioMergedGroup={isTrioMergedGroup}',
+    'showMcKayMenu={showMcKayMenu}',
+    'stockpilesList={stockpilesList}',
+    'defaultSets={defaultSets}',
+    'onOpenStockpileInventory={onOpenStockpileInventory}',
+    'onPropertyClick={onPropertyClick}',
+    'onNavBackToComplex={handleNavBackToComplex}',
+    'onNavUnit={handleNavUnit}',
+    'onOpenMoveSheet={handleOpenMoveSheet}',
+    'onShowMcKayMenu={handleShowMcKayMenu}',
+    'onHideMcKayMenu={handleHideMcKayMenu}',
+    'getPrincessOriginPrefix={getPrincessOriginPrefix}',
+    'getUnitAppliances={getUnitAppliances}',
+  ]) {
+    assert.ok(block.includes(prop), `Missing prop binding in <PropertyBuildingLevel>: ${prop}`);
+  }
+});
+
+check('29. PropertyListView.tsx no longer contains LEVEL 2 comment, building-failed-visits-banner, mckay-storage-menu-card, or No units configured for this building yet.', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(!src.includes('LEVEL 2: BUILDING LEVEL'), 'Parent still contains LEVEL 2: BUILDING LEVEL');
+  assert.ok(!src.includes('building-failed-visits-banner'), 'Parent still contains building-failed-visits-banner');
+  assert.ok(!src.includes('mckay-storage-menu-card'), 'Parent still contains mckay-storage-menu-card');
+  assert.ok(!src.includes('No units configured for this building yet.'), 'Parent still contains No units configured for this building yet.');
+});
+
+check('30. PropertyListView.tsx keeps memos, showMcKayMenu state, nav handlers, helpers, and move-sheet state alongside PropertyBuildingLevel', () => {
+  assert.ok(fs.existsSync(buildingLevelPath), 'PropertyBuildingLevel.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  for (const sym of [
+    'const activeBuilding = useMemo(',
+    'const activeBuildingUnits = useMemo(',
+    'const isTrioMergedGroup = useMemo(',
+    'showMcKayMenu',
+    'const handleNavComplex =',
+    'const handleNavUnit =',
+    'getUnitAppliances(activeUnit)',
+    'const getPrincessOriginPrefix =',
+    'isMoveSheetOpen',
+    'moveSheetEntries',
+  ]) {
+    assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
+  }
+});
+
+check('31. Line-count arithmetic: parent shrank by 495-535 lines from 3,249 and PropertyBuildingLevel.tsx is 530-570 lines', () => {
+  assert.ok(fs.existsSync(buildingLevelPath), 'PropertyBuildingLevel.tsx does not exist');
+  const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
+  const newLines = fs.readFileSync(buildingLevelPath, 'utf8').split('\n').length - 1;
+  const shrunk = 3249 - parentLines;
+  assert.ok(shrunk >= 495 && shrunk <= 535, `Expected parent to shrink by 495-535 lines, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(newLines >= 530 && newLines <= 570, `Expected PropertyBuildingLevel.tsx to be 530-570 lines, got ${newLines}`);
+});
+
+check('32. Moved JSX in PropertyBuildingLevel.tsx is byte-identical to 54d1d96 lines 937-1454 after renames and two-branch merge', () => {
+  assert.ok(fs.existsSync(buildingLevelPath), 'PropertyBuildingLevel.tsx does not exist');
+  const oldFile = execFileSync('git', ['show', '54d1d96:components/properties/PropertyListView.tsx'], { encoding: 'utf8' });
+  const oldLines = oldFile.split('\n');
+  // Branch 1: McKay computation (lines 939..948, 1-based) and <McKayStorageMenuView ... /> (lines 951..957)
+  const oldMckayConsts = oldLines.slice(938, 948).map((l) => l.replace(/^ {14}/, '')).join('\n');
+  const oldMckayJsx = oldLines
+    .slice(950, 957)
+    .map((l) => l.replace(/^ {16}/, ''))
+    .join('\n')
+    .replace('onBack={() => setShowMcKayMenu(false)}', 'onBack={onHideMcKayMenu}');
+
+  // Branch 2: main building branch <div className="space-y-6"> ... </div> (lines 963..1452, 1-based)
+  const oldMainJsx = oldLines
+    .slice(962, 1452)
+    .map((l) => l.replace(/^ {14}/, ''))
+    .join('\n')
+    .replaceAll("handleNavComplex(selectedComplexId || 'ungrouped')", 'onNavBackToComplex()')
+    .replaceAll('handleNavUnit', 'onNavUnit')
+    .replace(
+      /setMoveSheetEntries\(targetRefs\);\s*\n\s*setIsMoveSheetOpen\(true\);/,
+      'onOpenMoveSheet(targetRefs);'
+    )
+    .replaceAll('setShowMcKayMenu(true)', 'onShowMcKayMenu()');
+
+  const newSrc = fs.readFileSync(buildingLevelPath, 'utf8');
+  const constsStart = newSrc.indexOf('const bNumericId =');
+  const returnIdx = newSrc.indexOf('  return (');
+  assert.ok(constsStart !== -1 && returnIdx !== -1, 'Missing hoisted McKay consts or return in PropertyBuildingLevel.tsx');
+  const newMckayConsts = newSrc.slice(constsStart, returnIdx).trimEnd();
+  assert.equal(newMckayConsts, oldMckayConsts, 'Hoisted McKay consts do not match 54d1d96 lines 939-948');
+
+  const mckayStart = newSrc.indexOf('<McKayStorageMenuView');
+  const mckayEnd = newSrc.indexOf('/>', mckayStart) + 2;
+  assert.ok(mckayStart !== -1, 'Missing <McKayStorageMenuView in PropertyBuildingLevel.tsx');
+  const newMckayJsx = newSrc.slice(mckayStart, mckayEnd).split('\n').map((l) => l.replace(/^ {4}/, '')).join('\n');
+  assert.equal(newMckayJsx, oldMckayJsx, 'McKayStorageMenuView JSX does not match 54d1d96 lines 951-957');
+
+  const mainStart = newSrc.indexOf('<div className="space-y-6">');
+  const mainEnd = newSrc.lastIndexOf('</div>') + '</div>'.length;
+  assert.ok(mainStart !== -1 && mainEnd > mainStart, 'Missing main <div className="space-y-6"> in PropertyBuildingLevel.tsx');
+  const newMainJsx = newSrc.slice(mainStart, mainEnd).split('\n').map((l) => l.replace(/^ {4}/, '')).join('\n');
+  assert.equal(newMainJsx, oldMainJsx, 'Main LEVEL 2 JSX does not match 54d1d96 lines 963-1452 after renames');
 });
 
 console.log(`\nPropertyListSplit Tests: ${passes} Passed, ${failures} Failed`);
