@@ -9,6 +9,8 @@ const complexLevelPath = path.resolve('components/properties/PropertyComplexLeve
 const headerPath = path.resolve('components/properties/PropertyHeader.tsx');
 const buildingLevelPath = path.resolve('components/properties/PropertyBuildingLevel.tsx');
 const unitLevelPath = path.resolve('components/properties/PropertyUnitLevel.tsx');
+const modalsPath = path.resolve('components/properties/PropertyListModals.tsx');
+const polishSuitePath = path.resolve('tests/verify_defaults_library_polish.php');
 
 let passes = 0;
 let failures = 0;
@@ -721,12 +723,12 @@ check('38. PropertyListView.tsx keeps memos, unitVisits/unitTickets state, handl
   }
 });
 
-check('39. Line-count arithmetic: parent shrank by 600-640 lines from 2,754 and PropertyUnitLevel.tsx is 630-670 lines', () => {
+check('39. Line-count arithmetic: parent shrank by at least 585 lines from 2,754 and PropertyUnitLevel.tsx is 630-670 lines', () => {
   assert.ok(fs.existsSync(unitLevelPath), 'PropertyUnitLevel.tsx does not exist');
   const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
   const newLines = fs.readFileSync(unitLevelPath, 'utf8').split('\n').length - 1;
   const shrunk = 2754 - parentLines;
-  assert.ok(shrunk >= 585 && shrunk <= 640, `Expected parent to shrink by 585-640 lines, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(shrunk >= 585, `Expected parent to shrink by at least 585 lines from 2,754, shrank by ${shrunk} (parent=${parentLines})`);
   assert.ok(newLines >= 630 && newLines <= 670, `Expected PropertyUnitLevel.tsx to be 630-670 lines, got ${newLines}`);
 });
 
@@ -759,6 +761,230 @@ check('40. Moved JSX in PropertyUnitLevel.tsx is byte-identical to 3c599d9 lines
     .join('\n');
 
   assert.equal(newInner, oldInner, 'Moved JSX does not match 3c599d9 lines 962-1580 after renames');
+});
+
+check('41. components/properties/PropertyListModals.tsx exists and exports a PropertyListModals component', () => {
+  assert.ok(fs.existsSync(modalsPath), 'PropertyListModals.tsx does not exist');
+  const src = fs.readFileSync(modalsPath, 'utf8');
+  assert.ok(/export\s+const\s+PropertyListModals\b/.test(src), 'PropertyListModals.tsx must export PropertyListModals');
+});
+
+check('42. PropertyListModals.tsx contains moved modal markers verbatim', () => {
+  assert.ok(fs.existsSync(modalsPath), 'PropertyListModals.tsx does not exist');
+  const src = fs.readFileSync(modalsPath, 'utf8');
+  for (const marker of [
+    'Override Appliance (',
+    'Apply Set: ',
+    'Existing Overrides Present',
+    'Edit Set: ',
+    'Edit Appliance Specification',
+    'Add Appliance to Default Set',
+    'Single Editable Source',
+    'Manual Reference URL',
+    'Select Trade Type (10 Categories)',
+  ]) {
+    assert.ok(src.includes(marker), `Missing modal marker: ${marker}`);
+  }
+});
+
+check('43. PropertyListModals.tsx defines all 39 props and uses on* callbacks with zero forbidden parent handler refs', () => {
+  assert.ok(fs.existsSync(modalsPath), 'PropertyListModals.tsx does not exist');
+  const src = fs.readFileSync(modalsPath, 'utf8');
+  for (const prop of [
+    'overrideModalAppliance',
+    'overrideForm',
+    'applySetModalSet',
+    'applyTargetUnitId',
+    'showOverrideWarningModal',
+    'pendingApplyData',
+    'editSetModalSet',
+    'editSetForm',
+    'editSpecModalData',
+    'editSpecForm',
+    'addApplianceModalSet',
+    'selectedAddTradeType',
+    'customAddApplianceLabel',
+    'historyModalAppliance',
+    'setOverrideModalAppliance',
+    'setOverrideForm',
+    'setApplySetModalSet',
+    'setApplyTargetUnitId',
+    'setShowOverrideWarningModal',
+    'setPendingApplyData',
+    'setEditSetModalSet',
+    'setEditSetForm',
+    'setEditSpecModalData',
+    'setEditSpecForm',
+    'setAddApplianceModalSet',
+    'setSelectedAddTradeType',
+    'setCustomAddApplianceLabel',
+    'setHistoryModalAppliance',
+    'onSaveApplianceOverride',
+    'onExecuteApplyDefaultSet',
+    'onConfirmOverwriteApply',
+    'onSaveEditSet',
+    'onSaveApplianceSpec',
+    'onConfirmAddAppliance',
+    'units',
+    'properties',
+    'activeBuilding',
+    'activeUnit',
+    'onApplianceClick',
+  ]) {
+    assert.ok(new RegExp(`\\b${prop}\\b`).test(src), `Missing prop: ${prop}`);
+  }
+  for (const forbidden of [
+    'handleSaveApplianceOverride',
+    'handleExecuteApplyDefaultSet',
+    'handleConfirmOverwriteApply',
+    'handleSaveEditSet',
+    'handleSaveApplianceSpec',
+    'handleConfirmAddAppliance',
+  ]) {
+    assert.ok(!src.includes(forbidden), `PropertyListModals.tsx must not reference ${forbidden}`);
+  }
+});
+
+check('44. PropertyListView.tsx imports PropertyListModals from ./PropertyListModals and renders <PropertyListModals with all 39 props', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    /import\s*\{\s*PropertyListModals\s*\}\s*from\s*['"]\.\/PropertyListModals['"]/.test(src),
+    'Missing import { PropertyListModals } from ./PropertyListModals'
+  );
+  const idx = src.indexOf('<PropertyListModals');
+  assert.ok(idx !== -1, 'Missing <PropertyListModals render in PropertyListView.tsx');
+  const endIdx = src.indexOf('/>', idx);
+  const block = src.slice(idx, endIdx);
+  for (const prop of [
+    'overrideModalAppliance={overrideModalAppliance}',
+    'overrideForm={overrideForm}',
+    'applySetModalSet={applySetModalSet}',
+    'applyTargetUnitId={applyTargetUnitId}',
+    'showOverrideWarningModal={showOverrideWarningModal}',
+    'pendingApplyData={pendingApplyData}',
+    'editSetModalSet={editSetModalSet}',
+    'editSetForm={editSetForm}',
+    'editSpecModalData={editSpecModalData}',
+    'editSpecForm={editSpecForm}',
+    'addApplianceModalSet={addApplianceModalSet}',
+    'selectedAddTradeType={selectedAddTradeType}',
+    'customAddApplianceLabel={customAddApplianceLabel}',
+    'historyModalAppliance={historyModalAppliance}',
+    'setOverrideModalAppliance={setOverrideModalAppliance}',
+    'setOverrideForm={setOverrideForm}',
+    'setApplySetModalSet={setApplySetModalSet}',
+    'setApplyTargetUnitId={setApplyTargetUnitId}',
+    'setShowOverrideWarningModal={setShowOverrideWarningModal}',
+    'setPendingApplyData={setPendingApplyData}',
+    'setEditSetModalSet={setEditSetModalSet}',
+    'setEditSetForm={setEditSetForm}',
+    'setEditSpecModalData={setEditSpecModalData}',
+    'setEditSpecForm={setEditSpecForm}',
+    'setAddApplianceModalSet={setAddApplianceModalSet}',
+    'setSelectedAddTradeType={setSelectedAddTradeType}',
+    'setCustomAddApplianceLabel={setCustomAddApplianceLabel}',
+    'setHistoryModalAppliance={setHistoryModalAppliance}',
+    'onSaveApplianceOverride={handleSaveApplianceOverride}',
+    'onExecuteApplyDefaultSet={handleExecuteApplyDefaultSet}',
+    'onConfirmOverwriteApply={handleConfirmOverwriteApply}',
+    'onSaveEditSet={handleSaveEditSet}',
+    'onSaveApplianceSpec={handleSaveApplianceSpec}',
+    'onConfirmAddAppliance={handleConfirmAddAppliance}',
+    'units={units}',
+    'properties={properties}',
+    'activeBuilding={activeBuilding}',
+    'activeUnit={activeUnit}',
+    'onApplianceClick={onApplianceClick}',
+  ]) {
+    assert.ok(block.includes(prop), `Missing prop binding in <PropertyListModals>: ${prop}`);
+  }
+});
+
+check('45. PropertyListView.tsx no longer contains MODAL 1 comment, Existing Overrides Present, Add Appliance to Default Set, or Edit Appliance Specification', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(!src.includes('MODAL 1: APPLIANCE OVERRIDE EDITOR'), 'Parent still contains MODAL 1: APPLIANCE OVERRIDE EDITOR');
+  assert.ok(!src.includes('Existing Overrides Present'), 'Parent still contains Existing Overrides Present');
+  assert.ok(!src.includes('Add Appliance to Default Set'), 'Parent still contains Add Appliance to Default Set');
+  assert.ok(!src.includes('Edit Appliance Specification'), 'Parent still contains Edit Appliance Specification');
+});
+
+check('46. PropertyListView.tsx keeps all 14 modal useState lines, all 6 handlers, data, and BuildingMoveReferenceSheet render', () => {
+  assert.ok(fs.existsSync(modalsPath), 'PropertyListModals.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  for (const sym of [
+    'const [historyModalAppliance, setHistoryModalAppliance] =',
+    'const [overrideModalAppliance, setOverrideModalAppliance] =',
+    'const [overrideForm, setOverrideForm] =',
+    'const [applySetModalSet, setApplySetModalSet] =',
+    'const [applyTargetUnitId, setApplyTargetUnitId] =',
+    'const [showOverrideWarningModal, setShowOverrideWarningModal] =',
+    'const [pendingApplyData, setPendingApplyData] =',
+    'const [editSetModalSet, setEditSetModalSet] =',
+    'const [editSetForm, setEditSetForm] =',
+    'const [addApplianceModalSet, setAddApplianceModalSet] =',
+    'const [selectedAddTradeType, setSelectedAddTradeType] =',
+    'const [customAddApplianceLabel, setCustomAddApplianceLabel] =',
+    'const [editSpecModalData, setEditSpecModalData] =',
+    'const [editSpecForm, setEditSpecForm] =',
+    'const handleSaveApplianceOverride =',
+    'const handleExecuteApplyDefaultSet =',
+    'const handleConfirmOverwriteApply =',
+    'const handleSaveEditSet =',
+    'const handleConfirmAddAppliance =',
+    'const handleSaveApplianceSpec =',
+    '<BuildingMoveReferenceSheet',
+  ]) {
+    assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
+  }
+});
+
+check('47. Line-count arithmetic: parent shrank by 655-700 lines from 2,164 and PropertyListModals.tsx is 740-815 lines', () => {
+  assert.ok(fs.existsSync(modalsPath), 'PropertyListModals.tsx does not exist');
+  const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
+  const newLines = fs.readFileSync(modalsPath, 'utf8').split('\n').length - 1;
+  const shrunk = 2164 - parentLines;
+  assert.ok(shrunk >= 655 && shrunk <= 700, `Expected parent to shrink by 655-700 lines, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(newLines >= 740 && newLines <= 815, `Expected PropertyListModals.tsx to be 740-815 lines, got ${newLines}`);
+});
+
+check('48. Moved JSX in PropertyListModals.tsx is byte-identical to 6ffc578 lines 1442-2148 after six handler renames', () => {
+  assert.ok(fs.existsSync(modalsPath), 'PropertyListModals.tsx does not exist');
+  const oldFile = execFileSync('git', ['show', '6ffc578:components/properties/PropertyListView.tsx'], { encoding: 'utf8' });
+  const oldLines = oldFile.split('\n').slice(1441, 2148); // lines 1442..2148 (1-based)
+  const oldInner = oldLines
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n')
+    .replaceAll('handleSaveApplianceOverride', 'onSaveApplianceOverride')
+    .replaceAll('handleExecuteApplyDefaultSet', 'onExecuteApplyDefaultSet')
+    .replaceAll('handleConfirmOverwriteApply', 'onConfirmOverwriteApply')
+    .replaceAll('handleSaveEditSet', 'onSaveEditSet')
+    .replaceAll('handleSaveApplianceSpec', 'onSaveApplianceSpec')
+    .replaceAll('handleConfirmAddAppliance', 'onConfirmAddAppliance');
+
+  const newSrc = fs.readFileSync(modalsPath, 'utf8');
+  const startIdx = newSrc.indexOf('{/* MODAL 1: APPLIANCE OVERRIDE EDITOR */}');
+  assert.ok(startIdx !== -1, 'Could not find {/* MODAL 1: APPLIANCE OVERRIDE EDITOR */} in PropertyListModals.tsx');
+  const endIdx = newSrc.lastIndexOf(')}');
+  assert.ok(endIdx !== -1, 'Could not find closing )} in PropertyListModals.tsx');
+  const newInner = newSrc
+    .slice(startIdx, endIdx + ')}'.length)
+    .split('\n')
+    .map((l) => l.replace(/^ {4}/, ''))
+    .join('\n');
+
+  assert.equal(newInner, oldInner, 'Moved JSX does not match 6ffc578 lines 1442-2148 after renames');
+});
+
+check('49. tests/verify_defaults_library_polish.php reads PropertyListModals.tsx for pins 5.4, 5.5, 7.1, 7.3 while keeping 5.1, 5.2, 7.2 on parent', () => {
+  const polishSrc = fs.readFileSync(polishSuitePath, 'utf8');
+  assert.ok(polishSrc.includes('PropertyListModals.tsx'), 'Polish suite must read PropertyListModals.tsx');
+  assert.ok(polishSrc.includes('$modalsView'), 'Polish suite must define $modalsView');
+  for (const pin of ['Add Appliance to Default Set', 'TRADE_APPLIANCE_TYPES', 'getEditFormFieldsForType', 'Manual Reference URL']) {
+    assert.ok(polishSrc.includes(`str_contains($modalsView, '${pin}')`), `Pin ${pin} must read $modalsView`);
+  }
+  for (const parentPin of ['addApplianceModalSet', 'handleStartAddAppliance', 'editSpecForm.manualUrl']) {
+    assert.ok(polishSrc.includes(`str_contains($propListView, '${parentPin}')`), `Pin ${parentPin} must stay on $propListView`);
+  }
 });
 
 console.log(`\nPropertyListSplit Tests: ${passes} Passed, ${failures} Failed`);

@@ -78,6 +78,7 @@ assertTest(str_contains($utilsContent, "case 'water_heater':"), "3.6 Defines rel
 // -------------------------------------------------------------
 echo "\n--- 4. Expandable Accordion Menus (PropertyListView.tsx) ---\n";
 $propListView = file_get_contents(__DIR__ . '/../components/properties/PropertyListView.tsx');
+$modalsView = file_get_contents(__DIR__ . '/../components/properties/PropertyListModals.tsx');
 
 assertTest(str_contains($propListView, 'expandedSetIds'), "4.1 PropertyListView tracks expandedSetIds state", $passes, $failures);
 assertTest(str_contains($propListView, 'expandedApplianceKeys'), "4.2 PropertyListView tracks expandedApplianceKeys state", $passes, $failures);
@@ -93,8 +94,8 @@ echo "\n--- 5. Add Appliance per Set (Trade Picker Grid) ---\n";
 assertTest(str_contains($propListView, 'addApplianceModalSet'), "5.1 PropertyListView has addApplianceModalSet state", $passes, $failures);
 assertTest(str_contains($propListView, 'handleStartAddAppliance'), "5.2 PropertyListView implements handleStartAddAppliance", $passes, $failures);
 assertTest(str_contains($propListView, 'handleConfirmAddAppliance'), "5.3 PropertyListView implements handleConfirmAddAppliance", $passes, $failures);
-assertTest(str_contains($propListView, 'Add Appliance to Default Set'), "5.4 Modal 6 renders Add Appliance to Default Set modal", $passes, $failures);
-assertTest(str_contains($propListView, 'TRADE_APPLIANCE_TYPES'), "5.5 Modal 6 renders visual trade picker grid from TRADE_APPLIANCE_TYPES", $passes, $failures);
+assertTest(str_contains($modalsView, 'Add Appliance to Default Set'), "5.4 Modal 6 renders Add Appliance to Default Set modal", $passes, $failures);
+assertTest(str_contains($modalsView, 'TRADE_APPLIANCE_TYPES'), "5.5 Modal 6 renders visual trade picker grid from TRADE_APPLIANCE_TYPES", $passes, $failures);
 
 // -------------------------------------------------------------
 // 6. View Mode Spec Display — Hide What Doesn't Apply
@@ -109,9 +110,9 @@ assertTest(!str_contains($propListView, "{appItem.specs?.fuelType || '—'}"), "
 // 7. Edit Form Full Inputs + Manual Link Rendering
 // -------------------------------------------------------------
 echo "\n--- 7. Edit Form Full Inputs & Manual Link Rendering ---\n";
-assertTest(str_contains($propListView, 'getEditFormFieldsForType'), "7.1 PropertyListView uses getEditFormFieldsForType in Edit Spec Modal", $passes, $failures);
+assertTest(str_contains($modalsView, 'getEditFormFieldsForType'), "7.1 PropertyListView uses getEditFormFieldsForType in Edit Spec Modal", $passes, $failures);
 assertTest(str_contains($propListView, 'editSpecForm.manualUrl'), "7.2 Edit Spec Modal includes manualUrl input", $passes, $failures);
-assertTest(str_contains($propListView, 'Manual Reference URL'), "7.3 Edit Spec Modal has Manual Reference URL field with test link", $passes, $failures);
+assertTest(str_contains($modalsView, 'Manual Reference URL'), "7.3 Edit Spec Modal has Manual Reference URL field with test link", $passes, $failures);
 assertTest(str_contains($propListView, 'Manual'), "7.4 View mode renders 'Manual' link when manualUrl is present", $passes, $failures);
 assertTest(str_contains($propListView, 'menu_book'), "7.5 View mode displays menu_book icon for manual link", $passes, $failures);
 
