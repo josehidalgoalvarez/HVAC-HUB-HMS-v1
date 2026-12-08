@@ -11,6 +11,7 @@ use App\Controllers\JobController;
 use App\Controllers\NoticeController;
 use App\Controllers\PartController;
 use App\Controllers\PhotoController;
+use App\Controllers\PublicInventoryController;
 use App\Controllers\RunSheetController;
 use App\Controllers\TicketController;
 use App\Controllers\WatchController;
@@ -38,6 +39,18 @@ class Routes
                 return Auth::jsonSuccess(['status' => 'degraded', 'db' => 'error'], 503);
             }
         });
+
+        // Public read-only portfolio & inventory routes (GET only, no auth required)
+        $app->get('/api/public/inventory', [PublicInventoryController::class, 'inventory']);
+        $app->get('/api/public/parts', [PublicInventoryController::class, 'parts']);
+        $app->get('/api/public/parts/harvest-candidates', [PublicInventoryController::class, 'harvestCandidates']);
+        $app->get('/api/public/parts/{id}', [PublicInventoryController::class, 'partShow']);
+        $app->get('/api/public/stockpiles', [PublicInventoryController::class, 'stockpiles']);
+        $app->get('/api/public/stockpiles/{id}/parts', [PublicInventoryController::class, 'stockpileParts']);
+        $app->get('/api/public/stockpiles/{id}/appliances', [PublicInventoryController::class, 'stockpileAppliances']);
+        $app->get('/api/public/stockpiles/{id}/equipment', [PublicInventoryController::class, 'stockpileEquipment']);
+        $app->get('/api/public/stockpiles/{id}/count-history', [PublicInventoryController::class, 'stockpileCountHistory']);
+        $app->get('/api/public/suppliers', [PublicInventoryController::class, 'suppliers']);
 
         // Public API login. Passwords are always verified. Dev bootstrap accounts exist only outside production
         // and only with DEV_BOOTSTRAP_PASSWORD set in the environment.
