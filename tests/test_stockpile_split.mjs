@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 const parentPath = path.resolve('components/parts/StockpileInventoryView.tsx');
 const storedAppliancesPath = path.resolve('components/parts/StockpileStoredAppliances.tsx');
 const equipmentSectionPath = path.resolve('components/parts/StockpileEquipmentSection.tsx');
+const allocationHistoryModalPath = path.resolve('components/parts/StockpileAllocationHistoryModal.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -355,6 +356,137 @@ check('16. Moved JSX and status map in StockpileEquipmentSection.tsx are byte-id
     .join('\n');
 
   assert.equal(newInner, oldInner, 'Moved JSX does not match 9ebca48 lines 934-1058 after callback renames');
+});
+
+console.log('\n--- StockpileInventoryView Split Tests (Rank 12 Run 3: Allocation History Modal) ---');
+
+check('17. components/parts/StockpileAllocationHistoryModal.tsx exists and exports StockpileAllocationHistoryModal', () => {
+  assert.ok(fs.existsSync(allocationHistoryModalPath), 'StockpileAllocationHistoryModal.tsx does not exist');
+  const src = fs.readFileSync(allocationHistoryModalPath, 'utf8');
+  assert.ok(
+    /export\s+(const|function)\s+StockpileAllocationHistoryModal\b/.test(src),
+    'StockpileAllocationHistoryModal is not exported'
+  );
+});
+
+check('18. StockpileAllocationHistoryModal.tsx contains moved modal markers verbatim', () => {
+  assert.ok(fs.existsSync(allocationHistoryModalPath), 'StockpileAllocationHistoryModal.tsx does not exist');
+  const src = fs.readFileSync(allocationHistoryModalPath, 'utf8');
+  for (const marker of [
+    'Allocation Count Audit History Modal',
+    'Count Audit History',
+    'No count audit records logged for this allocation yet.',
+    'Quantity: ',
+    "changed_by_name || 'Tech'",
+    "old_value ?? '0'",
+  ]) {
+    assert.ok(src.includes(marker), `Missing moved marker: ${marker}`);
+  }
+});
+
+check('19. StockpileAllocationHistoryModal.tsx props interface carries exactly 3 props, renders {allocation && (, and has ZERO useData / useSWRData / apiClient / getProperty', () => {
+  assert.ok(fs.existsSync(allocationHistoryModalPath), 'StockpileAllocationHistoryModal.tsx does not exist');
+  const src = fs.readFileSync(allocationHistoryModalPath, 'utf8');
+  const ifaceMatch = src.match(/interface\s+StockpileAllocationHistoryModalProps\s*\{([\s\S]*?)\}/);
+  assert.ok(ifaceMatch, 'Missing StockpileAllocationHistoryModalProps interface');
+  const propLines = ifaceMatch[1]
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith('//'));
+  assert.equal(propLines.length, 3, `Expected 3 props in StockpileAllocationHistoryModalProps, got ${propLines.length}`);
+  for (const prop of ['allocation', 'auditHistory', 'onClose']) {
+    assert.ok(ifaceMatch[1].includes(prop), `Missing prop ${prop} in StockpileAllocationHistoryModalProps`);
+  }
+  assert.ok(src.includes('{allocation && ('), 'Missing {allocation && ( conditional');
+  assert.ok(!src.includes('selectedAllocationForHistory'), 'Child must not reference selectedAllocationForHistory');
+  for (const forbidden of ['useData', 'useSWRData', 'apiClient', 'getProperty']) {
+    assert.ok(!src.includes(forbidden), `Forbidden reference in StockpileAllocationHistoryModal.tsx: ${forbidden}`);
+  }
+});
+
+check('20. StockpileInventoryView.tsx imports StockpileAllocationHistoryModal from ./StockpileAllocationHistoryModal and renders <StockpileAllocationHistoryModal with all 3 props', () => {
+  assert.ok(fs.existsSync(allocationHistoryModalPath), 'StockpileAllocationHistoryModal.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    src.includes("import { StockpileAllocationHistoryModal } from './StockpileAllocationHistoryModal'") ||
+      src.includes("import StockpileAllocationHistoryModal from './StockpileAllocationHistoryModal'"),
+    'Missing StockpileAllocationHistoryModal import in StockpileInventoryView.tsx'
+  );
+  const renderMatch = src.match(/<StockpileAllocationHistoryModal[\s\S]*?\/>/);
+  assert.ok(renderMatch, 'Missing <StockpileAllocationHistoryModal ... /> render in StockpileInventoryView.tsx');
+  for (const prop of ['allocation={selectedAllocationForHistory}', 'auditHistory={auditHistory}', 'onClose={']) {
+    assert.ok(renderMatch[0].includes(prop), `Missing prop binding in <StockpileAllocationHistoryModal>: ${prop}`);
+  }
+});
+
+check('21. StockpileInventoryView.tsx no longer contains {/* Allocation Count Audit History Modal, >Count Audit History, No count audit records logged for this allocation yet., or allocHistory', () => {
+  assert.ok(fs.existsSync(allocationHistoryModalPath), 'StockpileAllocationHistoryModal.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(!src.includes('{/* Allocation Count Audit History Modal'), 'Parent still contains {/* Allocation Count Audit History Modal');
+  assert.ok(!/>\s*Count Audit History\s*</.test(src), 'Parent still contains Count Audit History heading');
+  assert.ok(!src.includes('No count audit records logged for this allocation yet.'), 'Parent still contains No count audit records logged for this allocation yet.');
+  assert.ok(!src.includes('allocHistory'), 'Parent still contains allocHistory');
+});
+
+check('22. StockpileInventoryView.tsx keeps selectedAllocationForHistory state, auditHistory derivation, history useSWRData hook, readOnly prop, header block, main stock list, Stored Appliances/Equipment renders, and all other modals', () => {
+  assert.ok(fs.existsSync(allocationHistoryModalPath), 'StockpileAllocationHistoryModal.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  for (const sym of [
+    'selectedAllocationForHistory',
+    'const auditHistory = historyData ?? [];',
+    'data: historyData',
+    'readOnly = false',
+    'Start Count',
+    'Transfer Stock',
+    '<StockpileStoredAppliances',
+    '<StockpileEquipmentSection',
+    'Modals Reuse',
+    'Move / Install Appliance Modal',
+    'Add Appliance to Storage Modal',
+    'Add Equipment Modal',
+    'Physical Count Audit Session Modal',
+    '<EquipmentMovementSection',
+  ]) {
+    assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
+  }
+});
+
+check('23. Line-count arithmetic: parent shrank by at least 55 lines from 1644 and StockpileAllocationHistoryModal.tsx is 75-100 lines', () => {
+  assert.ok(fs.existsSync(allocationHistoryModalPath), 'StockpileAllocationHistoryModal.tsx does not exist');
+  const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
+  const newLines = fs.readFileSync(allocationHistoryModalPath, 'utf8').split('\n').length - 1;
+  const shrunk = 1644 - parentLines;
+  assert.ok(shrunk >= 55, `Expected parent to shrink by at least 55 lines from 1644, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(newLines >= 75 && newLines <= 100, `Expected StockpileAllocationHistoryModal.tsx to be 75-100 lines, got ${newLines}`);
+});
+
+check('24. Moved JSX in StockpileAllocationHistoryModal.tsx is byte-identical to 157186a lines 1517-1589 after the 5 named replacements', () => {
+  assert.ok(fs.existsSync(allocationHistoryModalPath), 'StockpileAllocationHistoryModal.tsx does not exist');
+  const oldFile = execFileSync('git', ['show', '157186a:components/parts/StockpileInventoryView.tsx'], { encoding: 'utf8' });
+  let oldInner = oldFile
+    .split('\n')
+    .slice(1516, 1589) // lines 1517..1589 (1-based)
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n');
+
+  oldInner = oldInner
+    .split('() => setSelectedAllocationForHistory(null)')
+    .join('onClose')
+    .split('selectedAllocationForHistory')
+    .join('allocation');
+
+  const newSrc = fs.readFileSync(allocationHistoryModalPath, 'utf8');
+  const startIdx = newSrc.indexOf('{/* Allocation Count Audit History Modal */}');
+  assert.ok(startIdx !== -1, 'Could not find {/* Allocation Count Audit History Modal */} in StockpileAllocationHistoryModal.tsx');
+  const endIdx = newSrc.indexOf('\n    </>', startIdx);
+  assert.ok(endIdx !== -1, 'Could not find closing </> in StockpileAllocationHistoryModal.tsx');
+  const newInner = newSrc
+    .slice(startIdx, endIdx)
+    .split('\n')
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n');
+
+  assert.equal(newInner, oldInner, 'Moved JSX does not match 157186a lines 1517-1589 after 5 replacements');
 });
 
 console.log(`\nStockpileSplit Tests: ${passes} Passed, ${failures} Failed`);
