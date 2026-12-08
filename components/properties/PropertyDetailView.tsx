@@ -18,6 +18,7 @@ import { PropertyUnitHistory } from './PropertyUnitHistory';
 import { PropertyStorageCard } from './PropertyStorageCard';
 import { PropertyHouseHeaderCard } from './PropertyHouseHeaderCard';
 import { PropertyEditImageModal } from './PropertyEditImageModal';
+import { PropertyDetailHeader } from './PropertyDetailHeader';
 
 interface PropertyDetailViewProps {
   propertyId: string;
@@ -103,19 +104,7 @@ const PropertyDetailView: React.FC<PropertyDetailViewProps> = ({
 
   return (
     <div className="flex flex-col min-h-screen bg-background-light dark:bg-background-dark pb-24">
-      {/* Header */}
-      <div className="sticky top-0 z-40 bg-white/90 dark:bg-background-dark/90 backdrop-blur-md border-b border-gray-100 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
-        <button
-          onClick={onBack}
-          className="w-10 h-10 -ml-2 rounded-full flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-brand-black dark:text-white"
-         aria-label="Back">
-          <span aria-hidden="true" className="material-symbols-outlined">arrow_back_ios_new</span>
-        </button>
-        <div className="text-center">
-          <h1 className="text-lg font-bold text-brand-black dark:text-white">Property Equipment</h1>
-        </div>
-        <div className="w-10"></div>
-      </div>
+      <PropertyDetailHeader onBack={onBack} />
 
       <div className="flex-1 px-4 py-6 max-w-lg mx-auto w-full space-y-6">
 
