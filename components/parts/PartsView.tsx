@@ -15,6 +15,7 @@ import type { PartRecord, Stockpile, SupplierRecord, HarvestCandidate } from '..
 import { useModalState } from '../../hooks/useModalState';
 
 interface PartsViewProps {
+  readOnly?: boolean;
   onBack?: () => void;
   onOpenTicket?: (ticketId: string) => void;
   onOpenStockpileInventory?: (stockpileId: number | string) => void;
@@ -22,6 +23,7 @@ interface PartsViewProps {
 }
 
 export const PartsView: React.FC<PartsViewProps> = ({
+  readOnly = false,
   onBack,
   onOpenTicket,
   onOpenStockpileInventory,
@@ -197,25 +199,29 @@ export const PartsView: React.FC<PartsViewProps> = ({
             </button>
           )}
 
-          <button
-            id="transfer-stock-btn"
-            onClick={transferModal.open}
-            className="flex-1 sm:flex-none min-h-[44px] px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 border border-gray-200 dark:border-gray-700 active:scale-95 transition-all"
-            title="Transfer Stock Between Stockpiles"
-          >
-            <span aria-hidden="true" className="material-symbols-outlined text-[18px] text-primary">move_down</span>
-            <span>Transfer</span>
-          </button>
+          {!readOnly && (
+            <>
+              <button
+                id="transfer-stock-btn"
+                onClick={transferModal.open}
+                className="flex-1 sm:flex-none min-h-[44px] px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 border border-gray-200 dark:border-gray-700 active:scale-95 transition-all"
+                title="Transfer Stock Between Stockpiles"
+              >
+                <span aria-hidden="true" className="material-symbols-outlined text-[18px] text-primary">move_down</span>
+                <span>Transfer</span>
+              </button>
 
-          <button
-            id="add-part-btn"
-            onClick={addPartModal.open}
-            className="flex-1 sm:flex-none min-h-[44px] px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 border border-gray-200 dark:border-gray-700 active:scale-95 transition-all"
-            title="Add Part to Stash"
-          >
-            <span aria-hidden="true" className="material-symbols-outlined text-[18px]">add</span>
-            <span>Add Part</span>
-          </button>
+              <button
+                id="add-part-btn"
+                onClick={addPartModal.open}
+                className="flex-1 sm:flex-none min-h-[44px] px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 border border-gray-200 dark:border-gray-700 active:scale-95 transition-all"
+                title="Add Part to Stash"
+              >
+                <span aria-hidden="true" className="material-symbols-outlined text-[18px]">add</span>
+                <span>Add Part</span>
+              </button>
+            </>
+          )}
 
           <button
             onClick={refreshAll}
@@ -284,13 +290,14 @@ export const PartsView: React.FC<PartsViewProps> = ({
               setActivePartForUsage(part);
               setInitialPartUsageMode('use');
             }}
-            onRestock={part => {
+            onRestock={readOnly ? undefined : part => {
               setActivePartForUsage(part);
               setInitialPartUsageMode('restock');
             }}
             onAddPart={addPartModal.open}
-            onHarvestTransfer={candidate => setActiveCandidateForTransfer(candidate)}
+            onHarvestTransfer={readOnly ? undefined : candidate => setActiveCandidateForTransfer(candidate)}
             onOpenStockpileInventory={onOpenStockpileInventory}
+            readOnly={readOnly}
           />
         )}
 
@@ -309,55 +316,63 @@ export const PartsView: React.FC<PartsViewProps> = ({
 
       {/* Log Part Use / Restock Modal */}
       {activePartForUsage && (
-        <LogPartUseModal
-          part={activePartForUsage}
-          stockpiles={stockpiles}
-          initialMode={initialPartUsageMode}
-          onClose={() => setActivePartForUsage(null)}
-          onSuccess={handleUsePartSuccess}
-        />
+        !readOnly && (
+          <LogPartUseModal
+            part={activePartForUsage}
+            stockpiles={stockpiles}
+            initialMode={initialPartUsageMode}
+            onClose={() => setActivePartForUsage(null)}
+            onSuccess={handleUsePartSuccess}
+          />
+        )
       )}
 
       {/* Add Part Modal */}
-      <AddPartModal
-        isOpen={addPartModal.isOpen}
-        stockpiles={stockpiles}
-        onClose={addPartModal.close}
-        onSuccess={handleAddPartSuccess}
-      />
+      {!readOnly && (
+        <AddPartModal
+          isOpen={addPartModal.isOpen}
+          stockpiles={stockpiles}
+          onClose={addPartModal.close}
+          onSuccess={handleAddPartSuccess}
+        />
+      )}
 
       {/* Stockpile Transfer Modal */}
-      <StockTransferModal
-        isOpen={transferModal.isOpen}
-        parts={parts}
-        stockpiles={stockpiles}
-        onClose={transferModal.close}
-        onSuccess={(result) => {
-          refreshAll();
-          setFlashMsg({
-            text: `Transferred ${result.quantity || 1}x ${result.item_name || 'part'} between stockpiles! Provenance audit logged.`,
-            type: 'success',
-          });
-          setTimeout(() => setFlashMsg(null), 5000);
-        }}
-      />
-
-      {/* Harvest from Vacant Unit Modal */}
-      {activeCandidateForTransfer && (
-        <HarvestTransferModal
-          candidate={activeCandidateForTransfer}
+      {!readOnly && (
+        <StockTransferModal
+          isOpen={transferModal.isOpen}
+          parts={parts}
           stockpiles={stockpiles}
-          isOpen={true}
-          onClose={() => setActiveCandidateForTransfer(null)}
+          onClose={transferModal.close}
           onSuccess={(result) => {
             refreshAll();
             setFlashMsg({
-              text: `Transferred ${result.item_name || 'appliance'} from vacant unit! Stock transfer and append-only correction logged.`,
+              text: `Transferred ${result.quantity || 1}x ${result.item_name || 'part'} between stockpiles! Provenance audit logged.`,
               type: 'success',
             });
             setTimeout(() => setFlashMsg(null), 5000);
           }}
         />
+      )}
+
+      {/* Harvest from Vacant Unit Modal */}
+      {activeCandidateForTransfer && (
+        !readOnly && (
+          <HarvestTransferModal
+            candidate={activeCandidateForTransfer}
+            stockpiles={stockpiles}
+            isOpen={true}
+            onClose={() => setActiveCandidateForTransfer(null)}
+            onSuccess={(result) => {
+              refreshAll();
+              setFlashMsg({
+                text: `Transferred ${result.item_name || 'appliance'} from vacant unit! Stock transfer and append-only correction logged.`,
+                type: 'success',
+              });
+              setTimeout(() => setFlashMsg(null), 5000);
+            }}
+          />
+        )
       )}
     </div>
   );

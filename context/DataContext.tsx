@@ -222,7 +222,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       defaultSets?: ApplianceDefaultSet[];
       units?: Unit[];
       logs?: ChangeLogEntry[];
-    }>('/api/inventory')
+    }>(apiClient.getToken() ? '/api/inventory' : '/api/public/inventory')
       .then(res => {
         if (!isMounted) return;
         setIsSyncing(false);

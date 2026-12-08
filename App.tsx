@@ -8,6 +8,28 @@ import Router from './components/Router';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import { TutorialOverlay } from './components/tutorial/TutorialOverlay';
 import { TUTORIAL_STEPS } from './tutorial';
+import AuthGate, { isPublicView } from './components/auth/AuthGate';
+import { apiClient } from './src/api/client';
+
+const VIEW_PARAM_MAP: Record<string, ViewType> = {
+  parts: ViewType.PARTS,
+  stockpile: ViewType.STOCKPILE_INVENTORY,
+  properties: ViewType.PROPERTIES,
+};
+
+const getInitialView = (): ViewType => {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const viewParam = params.get('view');
+    if (viewParam) {
+      const normalized = viewParam.trim().toLowerCase();
+      if (VIEW_PARAM_MAP[normalized]) return VIEW_PARAM_MAP[normalized];
+      const allViews = Object.values(ViewType) as string[];
+      if (allViews.includes(normalized)) return normalized as ViewType;
+    }
+  } catch {}
+  return getSession('pt_activeView', ViewType.PROPERTIES, (val) => Object.values(ViewType).includes(val));
+};
 
 // Helper to get session data safely with optional validation
 const getSession = <T,>(key: string, fallback: T, validator?: (val: any) => boolean): T => {
@@ -27,10 +49,17 @@ const getSession = <T,>(key: string, fallback: T, validator?: (val: any) => bool
 
 // Inner component to consume context
 const AppContent: React.FC = () => {
-  // Initialize state from Session Storage to prevent context loss on refresh, validating against valid ViewType
-  const [activeView, setActiveView] = useState<ViewType>(() =>
-    getSession('pt_activeView', ViewType.PROPERTIES, (val) => Object.values(ViewType).includes(val))
-  );
+  const [token, setToken] = useState<string | null>(() => apiClient.getToken());
+  // Initialize state from URL ?view= > Session Storage > PROPERTIES default
+  const [activeView, setActiveView] = useState<ViewType>(getInitialView);
+  const [currentStockpileId, setCurrentStockpileId] = useState<string | number | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('id');
+    } catch {
+      return null;
+    }
+  });
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(() =>
     getSession('pt_selectedPropertyId', null)
   );
@@ -46,8 +75,37 @@ const AppContent: React.FC = () => {
 
   const { isDarkMode, toggleDarkMode } = useTheme();
 
+  // Subscribe to auth events from apiClient
+  useEffect(() => {
+    const onAuthChanged = () => setToken(apiClient.getToken());
+    const onUnauthorized = () => setToken(null);
+    window.addEventListener('hvachome:auth-changed', onAuthChanged);
+    window.addEventListener('hvachome:unauthorized', onUnauthorized);
+    return () => {
+      window.removeEventListener('hvachome:auth-changed', onAuthChanged);
+      window.removeEventListener('hvachome:unauthorized', onUnauthorized);
+    };
+  }, []);
+
   // Persist State Changes to Session Storage
   useEffect(() => { sessionStorage.setItem('pt_activeView', JSON.stringify(activeView)); }, [activeView]);
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      if (activeView === ViewType.STOCKPILE_INVENTORY) {
+        url.searchParams.set('view', 'stockpile');
+        if (currentStockpileId !== null && String(currentStockpileId) !== '') {
+          url.searchParams.set('id', String(currentStockpileId));
+        } else {
+          url.searchParams.delete('id');
+        }
+      } else {
+        url.searchParams.set('view', String(activeView).toLowerCase());
+        url.searchParams.delete('id');
+      }
+      window.history.replaceState(null, '', url.toString());
+    } catch {}
+  }, [activeView, currentStockpileId]);
   useEffect(() => { sessionStorage.setItem('pt_selectedPropertyId', JSON.stringify(selectedPropertyId)); }, [selectedPropertyId]);
   useEffect(() => { sessionStorage.setItem('pt_selectedApplianceId', JSON.stringify(selectedApplianceId)); }, [selectedApplianceId]);
   useEffect(() => { sessionStorage.setItem('pt_isEditMode', JSON.stringify(isEditMode)); }, [isEditMode]);
@@ -86,32 +144,38 @@ const AppContent: React.FC = () => {
     }
   };
 
+  const readOnly = token === null;
+
   return (
     <div className={`min-h-screen transition-colors duration-300 ${isDarkMode ? 'dark' : ''}`}>
-      <LayoutWrapper
-        activeView={activeView}
-        onNavigate={(view) => {
-          setActiveView(view);
-          window.scrollTo(0, 0);
-        }}
-      >
-        <ErrorBoundary fallbackTitle="View Rendering Error">
-          <Router
-            activeView={activeView}
-            selectedPropertyId={selectedPropertyId}
-            selectedApplianceId={selectedApplianceId}
-            isEditMode={isEditMode}
-            setActiveView={setActiveView}
-            setPreviousView={setPreviousView}
-            setSelectedPropertyId={setSelectedPropertyId}
-            setSelectedApplianceId={setSelectedApplianceId}
-            setIsEditMode={setIsEditMode}
-            previousView={previousView}
-            toggleDarkMode={toggleDarkMode}
-            isDarkMode={isDarkMode}
-          />
-        </ErrorBoundary>
-      </LayoutWrapper>
+      <AuthGate token={token} onTokenChange={setToken} publicView={isPublicView(activeView)}>
+        <LayoutWrapper
+          activeView={activeView}
+          onNavigate={(view) => {
+            setActiveView(view);
+            window.scrollTo(0, 0);
+          }}
+        >
+          <ErrorBoundary fallbackTitle="View Rendering Error">
+            <Router
+              activeView={activeView}
+              selectedPropertyId={selectedPropertyId}
+              selectedApplianceId={selectedApplianceId}
+              isEditMode={isEditMode}
+              readOnly={readOnly}
+              onStockpileChange={setCurrentStockpileId}
+              setActiveView={setActiveView}
+              setPreviousView={setPreviousView}
+              setSelectedPropertyId={setSelectedPropertyId}
+              setSelectedApplianceId={setSelectedApplianceId}
+              setIsEditMode={setIsEditMode}
+              previousView={previousView}
+              toggleDarkMode={toggleDarkMode}
+              isDarkMode={isDarkMode}
+            />
+          </ErrorBoundary>
+        </LayoutWrapper>
+      </AuthGate>
 
       {isTutorialActive && TUTORIAL_STEPS[tutorialStep] && (
         <TutorialOverlay

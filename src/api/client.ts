@@ -120,6 +120,11 @@ export class ApiClient {
     } else {
       window.localStorage.removeItem(this.storageKey);
     }
+    window.dispatchEvent(new CustomEvent('hvachome:auth-changed'));
+  }
+
+  private publicOrAuthed(path: string): string {
+    return this.getToken() ? path : path.replace('/api/', '/api/public/');
   }
 
   public clearToken(): void {
@@ -504,7 +509,7 @@ export class ApiClient {
 
   public async getHarvestCandidates(query?: string): Promise<HarvestCandidate[]> {
     const q = query ? `?q=${encodeURIComponent(query)}` : '';
-    return this.get<HarvestCandidate[]>(`/api/parts/harvest-candidates${q}`);
+    return this.get<HarvestCandidate[]>(this.publicOrAuthed(`/api/parts/harvest-candidates${q}`));
   }
 
   public async recordStockTransfer(data: StockTransfer): Promise<any> {
@@ -892,14 +897,14 @@ export class ApiClient {
     if (query) params.append('q', query);
     if (isReorder !== undefined) params.append('is_reorder', String(isReorder));
     const qs = params.toString() ? `?${params.toString()}` : '';
-    return this.get<PartRecord[]>(`/api/parts${qs}`);
+    return this.get<PartRecord[]>(this.publicOrAuthed(`/api/parts${qs}`));
   }
 
   /**
    * Get single part by ID
    */
   public async getPart(id: string | number): Promise<PartRecord> {
-    return this.get<PartRecord>(`/api/parts/${id}`);
+    return this.get<PartRecord>(this.publicOrAuthed(`/api/parts/${id}`));
   }
 
   /**
@@ -938,21 +943,21 @@ export class ApiClient {
    * List stockpiles
    */
   public async getStockpiles(): Promise<Stockpile[]> {
-    return this.get<Stockpile[]>('/api/stockpiles');
+    return this.get<Stockpile[]>(this.publicOrAuthed('/api/stockpiles'));
   }
 
   /**
    * Get parts allocated to a specific stockpile
    */
   public async getStockpileParts(stockpileId: number | string): Promise<StockpilePartItem[]> {
-    return this.get<StockpilePartItem[]>(`/api/stockpiles/${stockpileId}/parts`);
+    return this.get<StockpilePartItem[]>(this.publicOrAuthed(`/api/stockpiles/${stockpileId}/parts`));
   }
 
   /**
    * Get appliances stored at a specific stockpile
    */
   public async getStockpileAppliances(stockpileId: number | string): Promise<any[]> {
-    return this.get<any[]>(`/api/stockpiles/${stockpileId}/appliances`);
+    return this.get<any[]>(this.publicOrAuthed(`/api/stockpiles/${stockpileId}/appliances`));
   }
 
   /**
@@ -999,14 +1004,14 @@ export class ApiClient {
    */
   public async getStockpileCountHistory(stockpileId: number | string, allocationId?: number): Promise<any[]> {
     const query = allocationId ? `?allocation_id=${allocationId}` : '';
-    return this.get<any[]>(`/api/stockpiles/${stockpileId}/count-history${query}`);
+    return this.get<any[]>(this.publicOrAuthed(`/api/stockpiles/${stockpileId}/count-history${query}`));
   }
 
   /**
    * List equipment / tools assigned to a specific stockpile
    */
   public async getStockpileEquipment(stockpileId: number | string): Promise<EquipmentItem[]> {
-    return this.get<EquipmentItem[]>(`/api/stockpiles/${stockpileId}/equipment`);
+    return this.get<EquipmentItem[]>(this.publicOrAuthed(`/api/stockpiles/${stockpileId}/equipment`));
   }
 
   /**
@@ -1058,7 +1063,7 @@ export class ApiClient {
    * List suppliers
    */
   public async getSuppliers(): Promise<SupplierRecord[]> {
-    return this.get<SupplierRecord[]>('/api/suppliers');
+    return this.get<SupplierRecord[]>(this.publicOrAuthed('/api/suppliers'));
   }
 
   /**

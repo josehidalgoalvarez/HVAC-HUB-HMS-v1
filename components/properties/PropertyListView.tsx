@@ -37,6 +37,7 @@ interface PropertyListViewProps {
   onPropertyClick: (id: string) => void;
   onAddProperty: () => void;
   isEditMode: boolean;
+  readOnly?: boolean;
   initialNavLevel?: ViewNavLevel;
   initialComplexId?: string | null;
   initialBuildingId?: string | null;
@@ -59,7 +60,8 @@ export type ViewNavLevel = 'root' | 'complex' | 'building' | 'unit' | 'defaults'
 const PropertyListView: React.FC<PropertyListViewProps> = ({
   onPropertyClick,
   onAddProperty,
-  isEditMode,
+  isEditMode: rawIsEditMode,
+  readOnly = false,
   initialNavLevel,
   initialComplexId,
   initialBuildingId,
@@ -70,6 +72,7 @@ const PropertyListView: React.FC<PropertyListViewProps> = ({
   onOpenStockpileInventory,
   onApplianceClick,
 }) => {
+  const isEditMode = readOnly ? false : rawIsEditMode;
   const {
     properties,
     units,

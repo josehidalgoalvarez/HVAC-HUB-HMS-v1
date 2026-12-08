@@ -3,7 +3,6 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import ErrorBoundary from './components/common/ErrorBoundary';
-import AuthGate from "./components/auth/AuthGate";
 import { initClientErrorReporting } from './utils/clientErrorReporter';
 
 initClientErrorReporting();
@@ -17,9 +16,7 @@ const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
     <ErrorBoundary fallbackTitle="Application Error">
-      <AuthGate>
-        <App />
-      </AuthGate>
+      <App />
     </ErrorBoundary>
   </React.StrictMode>
 );

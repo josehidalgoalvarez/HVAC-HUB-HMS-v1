@@ -44,6 +44,8 @@ interface RouterProps {
   selectedPropertyId: string | null;
   selectedApplianceId: string | null;
   isEditMode: boolean;
+  readOnly?: boolean;
+  onStockpileChange?: (id: string | number | null) => void;
 
   // Navigation Setters
   setActiveView: (view: ViewType) => void;
@@ -108,6 +110,8 @@ const Router: React.FC<RouterProps> = ({
   selectedPropertyId,
   selectedApplianceId,
   isEditMode,
+  readOnly = false,
+  onStockpileChange,
   setActiveView,
   setPreviousView,
   setSelectedPropertyId,
@@ -123,7 +127,19 @@ const Router: React.FC<RouterProps> = ({
   
   // Lifted Properties navigation state (sticky within session)
   const [propertiesNav, setPropertiesNav] = React.useState<PropertiesNavState>(() => loadStoredPropertiesNav());
-  const [selectedStockpileId, setSelectedStockpileId] = React.useState<string | number | null>(null);
+  const [selectedStockpileId, setSelectedStockpileId] = React.useState<string | number | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const id = params.get('id');
+      return id ? id : null;
+    } catch {
+      return null;
+    }
+  });
+
+  React.useEffect(() => {
+    onStockpileChange?.(selectedStockpileId);
+  }, [selectedStockpileId, onStockpileChange]);
 
   const handleUpdatePropertiesNav = React.useCallback((updates: Partial<PropertiesNavState>) => {
     setPropertiesNav(prev => {
@@ -175,7 +191,8 @@ const Router: React.FC<RouterProps> = ({
         <PropertyListView
           onPropertyClick={handlePropertyClick}
           onAddProperty={() => setActiveView(ViewType.ADD_PROPERTY)}
-          isEditMode={isEditMode}
+          isEditMode={readOnly ? false : isEditMode}
+          readOnly={readOnly}
           initialNavLevel={propertiesNav.navLevel}
           initialComplexId={propertiesNav.selectedComplexId}
           initialBuildingId={propertiesNav.selectedBuildingId}
@@ -208,7 +225,7 @@ const Router: React.FC<RouterProps> = ({
             setPreviousView(ViewType.PROPERTY_LANDING);
             setActiveView(ViewType.ADD_APPLIANCE);
           }}
-          isEditMode={isEditMode}
+          isEditMode={readOnly ? false : isEditMode}
         />
       );
 
@@ -229,7 +246,8 @@ const Router: React.FC<RouterProps> = ({
           propertyId={selectedPropertyId}
           onBack={() => setActiveView(ViewType.PROPERTIES)}
           onApplianceClick={handleApplianceClick}
-          isEditMode={isEditMode}
+          isEditMode={readOnly ? false : isEditMode}
+          readOnly={readOnly}
           onOpenStockpileInventory={handleOpenStockpileInventory}
           onOpenTicket={(ticketId) => {
             setSelectedTicketId(ticketId);
@@ -267,7 +285,7 @@ const Router: React.FC<RouterProps> = ({
             }
             if (id) setSelectedApplianceId(id);
           }}
-          isEditMode={isEditMode}
+          isEditMode={readOnly ? false : isEditMode}
           onViewProperty={(pid) => {
             setSelectedPropertyId(pid);
             setActiveView(ViewType.PROPERTY_DETAIL);
@@ -359,13 +377,14 @@ const Router: React.FC<RouterProps> = ({
     case ViewType.PARTS:
       return (
         <PartsView
+          readOnly={readOnly}
           onBack={() => setActiveView(ViewType.PROPERTIES)}
           onOpenTicket={(ticketId) => {
             setSelectedTicketId(ticketId);
             setActiveView(ViewType.TICKETS);
           }}
           onOpenStockpileInventory={handleOpenStockpileInventory}
-          onOpenBuyList={() => {
+          onOpenBuyList={readOnly ? undefined : () => {
             setPreviousView(ViewType.PARTS);
             setActiveView(ViewType.BUY_LIST);
           }}
@@ -405,6 +424,7 @@ const Router: React.FC<RouterProps> = ({
       }
       return (
         <StockpileInventoryView
+          readOnly={readOnly}
           stockpileId={selectedStockpileId}
           onBack={() => {
             if (previousView) {

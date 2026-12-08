@@ -24,6 +24,7 @@ interface PropertyDetailViewProps {
   onBack: () => void;
   onApplianceClick: (id: string) => void;
   isEditMode: boolean;
+  readOnly?: boolean;
   onOpenStockpileInventory?: (stockpileId: number | string) => void;
   onNavigateComplex?: (complexId: string) => void;
   onOpenTicket?: (ticketId: string) => void;
@@ -34,6 +35,7 @@ const PropertyDetailView: React.FC<PropertyDetailViewProps> = ({
   onBack,
   onApplianceClick,
   isEditMode,
+  readOnly = false,
   onOpenStockpileInventory,
   onNavigateComplex,
   onOpenTicket,
@@ -121,7 +123,9 @@ const PropertyDetailView: React.FC<PropertyDetailViewProps> = ({
 
         <PropertyStorageCard property={property} resolution={resolution} onOpenStockpileInventory={onOpenStockpileInventory} onOpenMcKayMenu={() => setShowMcKayMenu(true)} />
 
-        <PropertyEditImageModal isEditingImage={isEditingImage} fileInputRef={fileInputRef} handleFileChange={handleFileChange} isProcessing={isProcessing} newImageUrl={newImageUrl} setNewImageUrl={setNewImageUrl} setIsEditingImage={setIsEditingImage} handleUpdateImage={handleUpdateImage} />
+        {!readOnly && (
+          <PropertyEditImageModal isEditingImage={isEditingImage} fileInputRef={fileInputRef} handleFileChange={handleFileChange} isProcessing={isProcessing} newImageUrl={newImageUrl} setNewImageUrl={setNewImageUrl} setIsEditingImage={setIsEditingImage} handleUpdateImage={handleUpdateImage} />
+        )}
 
         <PropertyBuildingDetails property={property} units={units} />
 

@@ -15,6 +15,7 @@ interface PartSearchSectionProps {
   onAddPart?: () => void;
   onHarvestTransfer?: (candidate: HarvestCandidate) => void;
   onOpenStockpileInventory?: (stockpileId: number | string) => void;
+  readOnly?: boolean;
 }
 
 /**
@@ -79,6 +80,7 @@ export const PartSearchSection: React.FC<PartSearchSectionProps> = ({
   onAddPart,
   onHarvestTransfer,
   onOpenStockpileInventory,
+  readOnly = false,
 }) => {
   const [filter, setFilter] = useState<'all' | 'reorder' | 'available' | 'harvest'>('all');
   const [selectedStockpileId, setSelectedStockpileId] = useState<string>('all');
@@ -421,7 +423,7 @@ export const PartSearchSection: React.FC<PartSearchSectionProps> = ({
           spacing="normal"
           tone="subtle"
           action={
-            onAddPart && (
+            !readOnly && onAddPart && (
               <button
                 onClick={onAddPart}
                 className="min-h-[44px] px-4 py-2 mt-2 rounded-xl bg-primary hover:bg-blue-600 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
@@ -654,26 +656,28 @@ export const PartSearchSection: React.FC<PartSearchSectionProps> = ({
                 )}
 
                 {/* Action Row */}
-                <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-end gap-3">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      onClick={() => onRestock ? onRestock(part) : onLogUse(part)}
-                      className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 hover:border-primary text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
-                      title="Add units of this part to stash"
-                    >
-                      <span aria-hidden="true" className="material-symbols-outlined text-[16px] text-primary">add_box</span>
-                      <span>+ Restock</span>
-                    </button>
+                {!readOnly && (
+                  <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-end gap-3">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        onClick={() => onRestock ? onRestock(part) : onLogUse(part)}
+                        className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 hover:border-primary text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                        title="Add units of this part to stash"
+                      >
+                        <span aria-hidden="true" className="material-symbols-outlined text-[16px] text-primary">add_box</span>
+                        <span>+ Restock</span>
+                      </button>
 
-                    <button
-                      onClick={() => onLogUse(part)}
-                      className="min-h-[44px] px-4 py-2.5 rounded-xl bg-primary hover:bg-blue-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all"
-                    >
-                      <span aria-hidden="true" className="material-symbols-outlined text-[16px]">build</span>
-                      <span>Log Use</span>
-                    </button>
+                      <button
+                        onClick={() => onLogUse(part)}
+                        className="min-h-[44px] px-4 py-2.5 rounded-xl bg-primary hover:bg-blue-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all"
+                      >
+                        <span aria-hidden="true" className="material-symbols-outlined text-[16px]">build</span>
+                        <span>Log Use</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             );
           })}

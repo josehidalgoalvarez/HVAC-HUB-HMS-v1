@@ -20,6 +20,7 @@ interface StockpileInventoryViewProps {
   onBack: () => void;
   onOpenTicket?: (ticketId: string) => void;
   onOpenProperty?: (buildingId: string) => void;
+  readOnly?: boolean;
 }
 
 export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
@@ -27,6 +28,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
   onBack,
   onOpenTicket,
   onOpenProperty,
+  readOnly = false,
 }) => {
   const { properties, appliances } = useData();
   const [filterBelowMinOnly, setFilterBelowMinOnly] = useState(false);
@@ -583,33 +585,37 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
           </div>
         </div>
 
-        <button
-          onClick={handleStartCountSession}
-          disabled={items.length === 0}
-          className="min-h-[44px] px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all active:scale-95 shrink-0 disabled:opacity-40"
-        >
-          <span aria-hidden="true" className="material-symbols-outlined text-[16px]">fact_check</span>
-          <span>Start Count</span>
-        </button>
+        {!readOnly && (
+          <button
+            onClick={handleStartCountSession}
+            disabled={items.length === 0}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all active:scale-95 shrink-0 disabled:opacity-40"
+          >
+            <span aria-hidden="true" className="material-symbols-outlined text-[16px]">fact_check</span>
+            <span>Start Count</span>
+          </button>
+        )}
       </div>
 
       {/* Action Buttons */}
-      <div className="flex items-center gap-2">
-        <button
-          onClick={addPartModal.open}
-          className="flex-1 min-h-[44px] px-3.5 py-2.5 rounded-xl bg-primary hover:bg-blue-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all"
-        >
-          <span aria-hidden="true" className="material-symbols-outlined text-[18px]">add</span>
-          <span>Add Part Here</span>
-        </button>
-        <button
-          onClick={transferModal.open}
-          className="flex-1 min-h-[44px] px-3.5 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 border border-gray-200 dark:border-gray-700 active:scale-95 transition-all"
-        >
-          <span aria-hidden="true" className="material-symbols-outlined text-[18px] text-primary">move_down</span>
-          <span>Transfer Stock</span>
-        </button>
-      </div>
+      {!readOnly && (
+        <div className="flex items-center gap-2">
+          <button
+            onClick={addPartModal.open}
+            className="flex-1 min-h-[44px] px-3.5 py-2.5 rounded-xl bg-primary hover:bg-blue-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all"
+          >
+            <span aria-hidden="true" className="material-symbols-outlined text-[18px]">add</span>
+            <span>Add Part Here</span>
+          </button>
+          <button
+            onClick={transferModal.open}
+            className="flex-1 min-h-[44px] px-3.5 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 border border-gray-200 dark:border-gray-700 active:scale-95 transition-all"
+          >
+            <span aria-hidden="true" className="material-symbols-outlined text-[18px] text-primary">move_down</span>
+            <span>Transfer Stock</span>
+          </button>
+        </div>
+      )}
 
       {/* Flash Alert */}
       {flashMsg && (
@@ -682,7 +688,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
             subtitleClassName="text-xs text-gray-400 max-w-sm mx-auto mt-1"
             spacing="normal"
             tone="subtle"
-            action={
+            action={readOnly ? undefined : (
               <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-2">
                 <button
                   onClick={addPartModal.open}
@@ -701,7 +707,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
                   </button>
                 )}
               </div>
-            }
+            )}
           />
         ) : filteredItems.length === 0 ? (
           /* Filter zero hits */
@@ -824,31 +830,35 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
 
                   {/* Quick Action Buttons */}
                   <div className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-800 flex items-center gap-2">
-                    <button
-                      onClick={() => openModalForPart(item, 'use')}
-                      disabled={item.quantity <= 0}
-                      className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
-                    >
-                      <span aria-hidden="true" className="material-symbols-outlined text-[16px] text-amber-600">remove_circle_outline</span>
-                      <span>Use Part</span>
-                    </button>
+                    {!readOnly && (
+                      <>
+                        <button
+                          onClick={() => openModalForPart(item, 'use')}
+                          disabled={item.quantity <= 0}
+                          className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
+                        >
+                          <span aria-hidden="true" className="material-symbols-outlined text-[16px] text-amber-600">remove_circle_outline</span>
+                          <span>Use Part</span>
+                        </button>
 
-                    <button
-                      onClick={() => openModalForPart(item, 'restock')}
-                      className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95"
-                    >
-                      <span aria-hidden="true" className="material-symbols-outlined text-[16px] text-emerald-600">add_circle_outline</span>
-                      <span>Restock</span>
-                    </button>
+                        <button
+                          onClick={() => openModalForPart(item, 'restock')}
+                          className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95"
+                        >
+                          <span aria-hidden="true" className="material-symbols-outlined text-[16px] text-emerald-600">add_circle_outline</span>
+                          <span>Restock</span>
+                        </button>
 
-                    <button
-                      onClick={transferModal.open}
-                      className="min-h-[44px] px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95"
-                      title="Transfer Stock"
-                      aria-label="Transfer Stock"
-                    >
-                      <span aria-hidden="true" className="material-symbols-outlined text-[16px] text-primary">swap_horiz</span>
-                    </button>
+                        <button
+                          onClick={transferModal.open}
+                          className="min-h-[44px] px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-brand-black dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95"
+                          title="Transfer Stock"
+                          aria-label="Transfer Stock"
+                        >
+                          <span aria-hidden="true" className="material-symbols-outlined text-[16px] text-primary">swap_horiz</span>
+                        </button>
+                      </>
+                    )}
 
                     <button
                       onClick={() => setSelectedAllocationForHistory(item)}
@@ -913,21 +923,23 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
               Appliance ({storedAppliances.length})
             </span>
           </div>
-          <button
-            onClick={() => {
-              setApplianceType('');
-              setApplianceModel('');
-              setApplianceSerial('');
-              setApplianceStatus('stored');
-              setApplianceNotes('');
-              setApplianceError(null);
-              setIsAddApplianceOpen(true);
-            }}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-primary dark:text-blue-300 font-bold text-xs flex items-center justify-center gap-1.5 border border-blue-200/80 dark:border-blue-800/80 transition-all active:scale-95 shadow-xs"
-          >
-            <span aria-hidden="true" className="material-symbols-outlined text-[16px]">add_circle</span>
-            <span>Add Appliance</span>
-          </button>
+          {!readOnly && (
+            <button
+              onClick={() => {
+                setApplianceType('');
+                setApplianceModel('');
+                setApplianceSerial('');
+                setApplianceStatus('stored');
+                setApplianceNotes('');
+                setApplianceError(null);
+                setIsAddApplianceOpen(true);
+              }}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-primary dark:text-blue-300 font-bold text-xs flex items-center justify-center gap-1.5 border border-blue-200/80 dark:border-blue-800/80 transition-all active:scale-95 shadow-xs"
+            >
+              <span aria-hidden="true" className="material-symbols-outlined text-[16px]">add_circle</span>
+              <span>Add Appliance</span>
+            </button>
+          )}
         </div>
 
         {storedAppliances.length === 0 ? (
@@ -976,18 +988,20 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
                       </div>
                     </div>
 
-                    <button
-                      onClick={() => {
-                        setMovingAppliance(app);
-                        setMoveDisposition('installed');
-                        setMoveNotes('');
-                        setMoveUnitId('');
-                      }}
-                      className="min-h-[44px] px-3 py-2 rounded-xl bg-primary hover:bg-blue-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-xs active:scale-95 shrink-0"
-                    >
-                      <span aria-hidden="true" className="material-symbols-outlined text-[16px]">outbox</span>
-                      <span>Move / Install</span>
-                    </button>
+                    {!readOnly && (
+                      <button
+                        onClick={() => {
+                          setMovingAppliance(app);
+                          setMoveDisposition('installed');
+                          setMoveNotes('');
+                          setMoveUnitId('');
+                        }}
+                        className="min-h-[44px] px-3 py-2 rounded-xl bg-primary hover:bg-blue-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-xs active:scale-95 shrink-0"
+                      >
+                        <span aria-hidden="true" className="material-symbols-outlined text-[16px]">outbox</span>
+                        <span>Move / Install</span>
+                      </button>
+                    )}
                   </div>
 
                   {app.notes && (
@@ -1015,20 +1029,22 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
               EQUIPMENT ({equipmentList.length})
             </span>
           </div>
-          <button
-            onClick={() => {
-              setEquipmentName('');
-              setEquipmentCategory('');
-              setEquipmentStatus('unknown');
-              setEquipmentNotes('');
-              setEquipmentError(null);
-              setIsAddEquipmentOpen(true);
-            }}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 font-bold text-xs flex items-center justify-center gap-1.5 border border-amber-200/80 dark:border-amber-800/80 transition-all active:scale-95 shadow-xs"
-          >
-            <span aria-hidden="true" className="material-symbols-outlined text-[16px]">add_circle</span>
-            <span>Add Equipment</span>
-          </button>
+          {!readOnly && (
+            <button
+              onClick={() => {
+                setEquipmentName('');
+                setEquipmentCategory('');
+                setEquipmentStatus('unknown');
+                setEquipmentNotes('');
+                setEquipmentError(null);
+                setIsAddEquipmentOpen(true);
+              }}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 font-bold text-xs flex items-center justify-center gap-1.5 border border-amber-200/80 dark:border-amber-800/80 transition-all active:scale-95 shadow-xs"
+            >
+              <span aria-hidden="true" className="material-symbols-outlined text-[16px]">add_circle</span>
+              <span>Add Equipment</span>
+            </button>
+          )}
         </div>
 
         {equipmentList.length === 0 ? (
@@ -1087,29 +1103,31 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
                       <span>History</span>
                     </button>
 
-                    <div className="flex items-center gap-1.5 ml-auto">
-                      <select
-                        value={eq.status}
-                        onChange={(e) => handleUpdateEquipmentStatus(eq, e.target.value as EquipmentStatus)}
-                        className="min-h-[44px] px-2.5 py-1.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-neutral-800 text-xs font-semibold text-brand-black dark:text-white focus:outline-hidden focus:ring-2 focus:ring-primary cursor-pointer"
-                        title="Change Equipment Status"
-                        aria-label={`Change status for ${eq.name}`}
-                      >
-                        <option value="available">Available</option>
-                        <option value="needs_service">Needs Service</option>
-                        <option value="out_of_service">Out of Service</option>
-                        <option value="unknown">Unknown</option>
-                      </select>
+                    {!readOnly && (
+                      <div className="flex items-center gap-1.5 ml-auto">
+                        <select
+                          value={eq.status}
+                          onChange={(e) => handleUpdateEquipmentStatus(eq, e.target.value as EquipmentStatus)}
+                          className="min-h-[44px] px-2.5 py-1.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-neutral-800 text-xs font-semibold text-brand-black dark:text-white focus:outline-hidden focus:ring-2 focus:ring-primary cursor-pointer"
+                          title="Change Equipment Status"
+                          aria-label={`Change status for ${eq.name}`}
+                        >
+                          <option value="available">Available</option>
+                          <option value="needs_service">Needs Service</option>
+                          <option value="out_of_service">Out of Service</option>
+                          <option value="unknown">Unknown</option>
+                        </select>
 
-                      <button
-                        onClick={() => handleDeleteEquipment(eq)}
-                        className="w-11 h-11 rounded-xl bg-gray-100 hover:bg-red-50 dark:bg-neutral-800 dark:hover:bg-red-950/40 text-gray-500 hover:text-red-600 dark:text-gray-400 dark:hover:text-red-400 flex items-center justify-center transition-all active:scale-95"
-                        title="Delete Equipment"
-                        aria-label={`Delete ${eq.name}`}
-                      >
-                        <span aria-hidden="true" className="material-symbols-outlined text-[18px]">delete</span>
-                      </button>
-                    </div>
+                        <button
+                          onClick={() => handleDeleteEquipment(eq)}
+                          className="w-11 h-11 rounded-xl bg-gray-100 hover:bg-red-50 dark:bg-neutral-800 dark:hover:bg-red-950/40 text-gray-500 hover:text-red-600 dark:text-gray-400 dark:hover:text-red-400 flex items-center justify-center transition-all active:scale-95"
+                          title="Delete Equipment"
+                          aria-label={`Delete ${eq.name}`}
+                        >
+                          <span aria-hidden="true" className="material-symbols-outlined text-[18px]">delete</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {eq.notes && (

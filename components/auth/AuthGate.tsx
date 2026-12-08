@@ -1,7 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { apiClient } from '../../src/api/client';
+import { ViewType } from '../../types';
+
+export const PUBLIC_VIEWS: ViewType[] = [
+  ViewType.PROPERTIES,
+  ViewType.PROPERTY_LANDING,
+  ViewType.PROPERTY_DETAIL,
+  ViewType.APPLIANCES,
+  ViewType.APPLIANCE_DETAIL,
+  ViewType.PARTS,
+  ViewType.STOCKPILE_INVENTORY,
+];
+
+export const isPublicView = (view: ViewType): boolean => PUBLIC_VIEWS.includes(view);
 
 interface AuthGateProps {
+  token: string | null;
+  onTokenChange: (token: string | null) => void;
+  publicView?: boolean;
   children: React.ReactNode;
 }
 
@@ -11,8 +27,13 @@ const gateEnabled =
 
 const ACCENT = '#0077b6';
 
-export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
-  const [token, setToken] = useState<string | null>(() => apiClient.getToken());
+export const AuthGate: React.FC<AuthGateProps> = ({
+  token,
+  onTokenChange,
+  publicView = false,
+  children,
+}) => {
+  const [showLogin, setShowLogin] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -22,11 +43,11 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
     const onUnauthorized = (e: Event) => {
       const detail = (e as CustomEvent<{ message?: string }>).detail;
       setError(detail?.message || 'Your session expired. Please sign in again.');
-      setToken(null);
+      onTokenChange(null);
     };
     window.addEventListener('hvachome:unauthorized', onUnauthorized);
     return () => window.removeEventListener('hvachome:unauthorized', onUnauthorized);
-  }, []);
+  }, [onTokenChange]);
 
   if (!gateEnabled) return <>{children}</>;
 
@@ -38,7 +59,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
       const res = await apiClient.login(email.trim(), password);
       if (res?.token) {
         setPassword('');
-        setToken(res.token);
+        setShowLogin(false);
+        onTokenChange(res.token);
       } else {
         setError('Sign-in failed. Please try again.');
       }
@@ -51,11 +73,12 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
 
   const logout = () => {
     apiClient.clearToken();
-    setToken(null);
+    onTokenChange(null);
+    setShowLogin(false);
     setError('');
   };
 
-  if (!token) {
+  if (!token && (!publicView || showLogin)) {
     return (
       <main className="min-h-screen flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-950">
         <form
@@ -130,6 +153,32 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
           </button>
         </form>
       </main>
+    );
+  }
+
+  if (!token && publicView) {
+    return (
+      <>
+        <div
+          id="public-bar"
+          className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm"
+        >
+          <span className="flex items-center gap-2 min-w-0 text-slate-700 dark:text-slate-200">
+            <span className="material-symbols-outlined" style={{ color: ACCENT, fontSize: 20 }} aria-hidden="true">visibility</span>
+            <span className="truncate">Viewing public inventory</span>
+          </span>
+          <button
+            id="public-sign-in-button"
+            type="button"
+            onClick={() => setShowLogin(true)}
+            className="flex items-center gap-1 h-10 px-3 rounded-lg font-semibold border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 shrink-0"
+          >
+            <span className="material-symbols-outlined" style={{ fontSize: 20 }} aria-hidden="true">login</span>
+            Sign in
+          </button>
+        </div>
+        {children}
+      </>
     );
   }
 
