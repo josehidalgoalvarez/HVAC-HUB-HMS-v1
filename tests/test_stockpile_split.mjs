@@ -7,6 +7,7 @@ const parentPath = path.resolve('components/parts/StockpileInventoryView.tsx');
 const storedAppliancesPath = path.resolve('components/parts/StockpileStoredAppliances.tsx');
 const equipmentSectionPath = path.resolve('components/parts/StockpileEquipmentSection.tsx');
 const allocationHistoryModalPath = path.resolve('components/parts/StockpileAllocationHistoryModal.tsx');
+const countAuditModalPath = path.resolve('components/parts/StockpileCountAuditModal.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -444,7 +445,6 @@ check('22. StockpileInventoryView.tsx keeps selectedAllocationForHistory state, 
     'Move / Install Appliance Modal',
     'Add Appliance to Storage Modal',
     'Add Equipment Modal',
-    'Physical Count Audit Session Modal',
     '<EquipmentMovementSection',
   ]) {
     assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
@@ -487,6 +487,168 @@ check('24. Moved JSX in StockpileAllocationHistoryModal.tsx is byte-identical to
     .join('\n');
 
   assert.equal(newInner, oldInner, 'Moved JSX does not match 157186a lines 1517-1589 after 5 replacements');
+});
+
+console.log('\n--- StockpileInventoryView Split Tests (Rank 12 Run 4: Physical Count Audit Session Modal) ---');
+
+check('25. components/parts/StockpileCountAuditModal.tsx exists and exports StockpileCountAuditModal', () => {
+  assert.ok(fs.existsSync(countAuditModalPath), 'StockpileCountAuditModal.tsx does not exist');
+  const src = fs.readFileSync(countAuditModalPath, 'utf8');
+  assert.ok(
+    /export\s+(const|function)\s+StockpileCountAuditModal\b/.test(src),
+    'StockpileCountAuditModal is not exported'
+  );
+});
+
+check('26. StockpileCountAuditModal.tsx contains moved modal markers verbatim', () => {
+  assert.ok(fs.existsSync(countAuditModalPath), 'StockpileCountAuditModal.tsx does not exist');
+  const src = fs.readFileSync(countAuditModalPath, 'utf8');
+  for (const marker of [
+    'Physical Count Audit Session Modal',
+    'Physical Inventory Count',
+    'TBD placeholders prioritized first',
+    'Rules:',
+    'Enter the quantity counted on the shelf.',
+    'Confirm Count & Record Audit',
+    'Counted Qty',
+    'Still to count (TBD)',
+  ]) {
+    assert.ok(src.includes(marker), `Missing moved marker: ${marker}`);
+  }
+});
+
+check('27. StockpileCountAuditModal.tsx props interface carries exactly 8 props, renders {isOpen && (, and has ZERO useData / useSWRData / apiClient / getProperty', () => {
+  assert.ok(fs.existsSync(countAuditModalPath), 'StockpileCountAuditModal.tsx does not exist');
+  const src = fs.readFileSync(countAuditModalPath, 'utf8');
+  const ifaceMatch = src.match(/interface\s+StockpileCountAuditModalProps\s*\{([\s\S]*?)\n\}/);
+  assert.ok(ifaceMatch, 'Missing StockpileCountAuditModalProps interface');
+  const propLines = ifaceMatch[1]
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith('//'));
+  assert.equal(propLines.length, 8, `Expected 8 props in StockpileCountAuditModalProps, got ${propLines.length}`);
+  for (const prop of [
+    'isOpen',
+    'stockpileName',
+    'items',
+    'countEntries',
+    'onCountEntriesChange',
+    'isSubmitting',
+    'onSubmit',
+    'onClose',
+  ]) {
+    assert.ok(ifaceMatch[1].includes(prop), `Missing prop ${prop} in StockpileCountAuditModalProps`);
+  }
+  assert.ok(src.includes('{isOpen && ('), 'Missing {isOpen && ( conditional');
+  assert.ok(!src.includes('isCountModalOpen'), 'Child must not reference isCountModalOpen');
+  for (const forbidden of ['useData', 'useSWRData', 'apiClient', 'getProperty']) {
+    assert.ok(!src.includes(forbidden), `Forbidden reference in StockpileCountAuditModal.tsx: ${forbidden}`);
+  }
+});
+
+check('28. StockpileInventoryView.tsx imports StockpileCountAuditModal from ./StockpileCountAuditModal and renders <StockpileCountAuditModal with all 8 props', () => {
+  assert.ok(fs.existsSync(countAuditModalPath), 'StockpileCountAuditModal.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    src.includes("import { StockpileCountAuditModal } from './StockpileCountAuditModal'") ||
+      src.includes("import StockpileCountAuditModal from './StockpileCountAuditModal'"),
+    'Missing StockpileCountAuditModal import in StockpileInventoryView.tsx'
+  );
+  const renderMatch = src.match(/<StockpileCountAuditModal[\s\S]*?\/>/);
+  assert.ok(renderMatch, 'Missing <StockpileCountAuditModal ... /> render in StockpileInventoryView.tsx');
+  for (const prop of [
+    'isOpen={isCountModalOpen}',
+    'stockpileName={stockpile?.name}',
+    'items={items}',
+    'countEntries={countEntries}',
+    'onCountEntriesChange={setCountEntries}',
+    'isSubmitting={isSubmittingCount}',
+    'onSubmit={handleCountSubmit}',
+    'onClose={',
+  ]) {
+    assert.ok(renderMatch[0].includes(prop), `Missing prop binding in <StockpileCountAuditModal>: ${prop}`);
+  }
+});
+
+check('29. StockpileInventoryView.tsx no longer contains {/* Physical Count Audit Session Modal, Physical Inventory Count, TBD placeholders prioritized first, Confirm Count & Record Audit, or countEntries[', () => {
+  assert.ok(fs.existsSync(countAuditModalPath), 'StockpileCountAuditModal.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(!src.includes('{/* Physical Count Audit Session Modal'), 'Parent still contains {/* Physical Count Audit Session Modal');
+  assert.ok(!src.includes('Physical Inventory Count'), 'Parent still contains Physical Inventory Count');
+  assert.ok(!src.includes('TBD placeholders prioritized first'), 'Parent still contains TBD placeholders prioritized first');
+  assert.ok(!src.includes('Confirm Count & Record Audit'), 'Parent still contains Confirm Count & Record Audit');
+  assert.ok(!src.includes('countEntries['), 'Parent still contains countEntries[');
+});
+
+check('30. StockpileInventoryView.tsx keeps isCountModalOpen / countEntries / isSubmittingCount state, handleCountSubmit, items derivation, readOnly prop, header block, main stock list, Stored Appliances/Equipment/AllocationHistory renders, and all other modals', () => {
+  assert.ok(fs.existsSync(countAuditModalPath), 'StockpileCountAuditModal.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  for (const sym of [
+    'isCountModalOpen',
+    'countEntries',
+    'isSubmittingCount',
+    'handleCountSubmit',
+    'const items = itemsData ?? [];',
+    'readOnly = false',
+    'Start Count',
+    'Transfer Stock',
+    '<StockpileStoredAppliances',
+    '<StockpileEquipmentSection',
+    '<StockpileAllocationHistoryModal',
+    'Modals Reuse',
+    'Move / Install Appliance Modal',
+    'Add Appliance to Storage Modal',
+    'Add Equipment Modal',
+    '<EquipmentMovementSection',
+  ]) {
+    assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
+  }
+});
+
+check('31. Line-count arithmetic: parent shrank by at least 140 lines from 1577 and StockpileCountAuditModal.tsx is 175-205 lines', () => {
+  assert.ok(fs.existsSync(countAuditModalPath), 'StockpileCountAuditModal.tsx does not exist');
+  const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
+  const newLines = fs.readFileSync(countAuditModalPath, 'utf8').split('\n').length - 1;
+  const shrunk = 1577 - parentLines;
+  assert.ok(shrunk >= 140, `Expected parent to shrink by at least 140 lines from 1577, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(newLines >= 175 && newLines <= 205, `Expected StockpileCountAuditModal.tsx to be 175-205 lines, got ${newLines}`);
+});
+
+check('32. Moved JSX in StockpileCountAuditModal.tsx is byte-identical to 4dea04e lines 1343-1516 after the 9 named replacements', () => {
+  assert.ok(fs.existsSync(countAuditModalPath), 'StockpileCountAuditModal.tsx does not exist');
+  const oldFile = execFileSync('git', ['show', '4dea04e:components/parts/StockpileInventoryView.tsx'], { encoding: 'utf8' });
+  let oldInner = oldFile
+    .split('\n')
+    .slice(1342, 1516) // lines 1343..1516 (1-based)
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n');
+
+  oldInner = oldInner
+    .split('isCountModalOpen && (')
+    .join('isOpen && (')
+    .split('stockpile?.name')
+    .join('stockpileName')
+    .split('setCountEntries')
+    .join('onCountEntriesChange')
+    .split('isSubmittingCount')
+    .join('isSubmitting')
+    .split('handleCountSubmit')
+    .join('onSubmit')
+    .split('() => setIsCountModalOpen(false)')
+    .join('onClose');
+
+  const newSrc = fs.readFileSync(countAuditModalPath, 'utf8');
+  const startIdx = newSrc.indexOf('{/* Physical Count Audit Session Modal */}');
+  assert.ok(startIdx !== -1, 'Could not find {/* Physical Count Audit Session Modal */} in StockpileCountAuditModal.tsx');
+  const endIdx = newSrc.indexOf('\n    </>', startIdx);
+  assert.ok(endIdx !== -1, 'Could not find closing </> in StockpileCountAuditModal.tsx');
+  const newInner = newSrc
+    .slice(startIdx, endIdx)
+    .split('\n')
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n');
+
+  assert.equal(newInner, oldInner, 'Moved JSX does not match 4dea04e lines 1343-1516 after 9 replacements');
 });
 
 console.log(`\nStockpileSplit Tests: ${passes} Passed, ${failures} Failed`);
