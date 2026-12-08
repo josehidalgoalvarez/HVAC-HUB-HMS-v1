@@ -107,17 +107,16 @@ check('9. PartsView.tsx accepts readOnly prop and gates Add Part button, AddPart
   assert.ok(/\{activePartForUsage\s*&&\s*\([\s\S]*!readOnly\s*&&[\s\S]*<LogPartUseModal/.test(partsViewSrc), 'PartsView.tsx must gate LogPartUseModal behind !readOnly');
 });
 
-check('10. StockpileInventoryView.tsx accepts readOnly prop and gates count-audit, create-equipment, and update/delete-equipment actions behind it', () => {
+check('10. StockpileInventoryView.tsx accepts readOnly prop and gates count-audit behind it', () => {
   assert.ok(/\breadOnly\??:\s*boolean\b/.test(stockpileViewSrc), 'StockpileInventoryView.tsx missing readOnly prop');
   assert.ok(/\{!readOnly\s*&&[\s\S]*?Start Count/.test(stockpileViewSrc), 'StockpileInventoryView.tsx must gate Start Count behind !readOnly');
-  assert.ok(/\{!readOnly\s*&&[\s\S]*?Add Equipment/.test(stockpileViewSrc), 'StockpileInventoryView.tsx must gate Add Equipment behind !readOnly');
-  assert.ok(/\{!readOnly\s*&&[\s\S]*?handleDeleteEquipment/.test(stockpileViewSrc), 'StockpileInventoryView.tsx must gate equipment status/delete behind !readOnly');
 });
 
-check('11. StockpileStoredAppliances.tsx and StockpileInventoryView.tsx serial displays have fallbacks for absent serials (TBD (Unknown) and –)', () => {
+check('11. StockpileStoredAppliances.tsx, StockpileEquipmentSection.tsx, and StockpileInventoryView.tsx serial displays have fallbacks for absent serials (TBD (Unknown) and –)', () => {
   const storedAppliancesSrc = fs.readFileSync(path.resolve('components/parts/StockpileStoredAppliances.tsx'), 'utf8');
+  const equipmentSectionSrc = fs.readFileSync(path.resolve('components/parts/StockpileEquipmentSection.tsx'), 'utf8');
   assert.ok(storedAppliancesSrc.includes("'TBD (Unknown)'"), "Missing 'TBD (Unknown)' fallback in StockpileStoredAppliances.tsx");
-  assert.ok(stockpileViewSrc.includes("eq.serialNumber || '–'"), "Missing eq.serialNumber || '–' fallback in StockpileInventoryView.tsx");
+  assert.ok(equipmentSectionSrc.includes("eq.serialNumber || '–'"), "Missing eq.serialNumber || '–' fallback in StockpileEquipmentSection.tsx");
 });
 
 check('12. PropertyListView.tsx accepts readOnly prop and gates Add Property affordance via readOnly ? false : rawIsEditMode', () => {

@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 
 const parentPath = path.resolve('components/parts/StockpileInventoryView.tsx');
 const storedAppliancesPath = path.resolve('components/parts/StockpileStoredAppliances.tsx');
+const equipmentSectionPath = path.resolve('components/parts/StockpileEquipmentSection.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -93,7 +94,7 @@ check('5. StockpileInventoryView.tsx no longer contains {/* Stored Appliances Se
   assert.ok(!src.includes('Appliance ({storedAppliances.length})'), 'Parent still contains Appliance ({storedAppliances.length})');
 });
 
-check('6. StockpileInventoryView.tsx keeps storedAppliances derivation, appliances useSWRData hook, readOnly prop, Add Appliance modal, Move / Install modal, Equipment/Tools section, header block, and main stock list', () => {
+check('6. StockpileInventoryView.tsx keeps storedAppliances derivation, appliances useSWRData hook, readOnly prop, Add Appliance modal, Move / Install modal, header block, and main stock list', () => {
   assert.ok(fs.existsSync(storedAppliancesPath), 'StockpileStoredAppliances.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -102,7 +103,6 @@ check('6. StockpileInventoryView.tsx keeps storedAppliances derivation, applianc
     'readOnly = false',
     'Add Appliance to Storage Modal',
     'Move / Install Appliance Modal',
-    'Tools & Equipment',
     'Start Count',
     'Transfer Stock',
   ]) {
@@ -166,6 +166,195 @@ check('8. Moved JSX in StockpileStoredAppliances.tsx is byte-identical to 3fd9be
     .join('\n');
 
   assert.equal(newInner, oldInner, 'Moved JSX does not match 3fd9be5 lines 914-1018 after callback renames');
+});
+
+console.log('\n--- StockpileInventoryView Split Tests (Rank 12 Run 2: Equipment / Tools) ---');
+
+check('9. components/parts/StockpileEquipmentSection.tsx exists and exports StockpileEquipmentSection', () => {
+  assert.ok(fs.existsSync(equipmentSectionPath), 'StockpileEquipmentSection.tsx does not exist');
+  const src = fs.readFileSync(equipmentSectionPath, 'utf8');
+  assert.ok(
+    /export\s+(const|function)\s+StockpileEquipmentSection\b/.test(src),
+    'StockpileEquipmentSection is not exported'
+  );
+});
+
+check('10. StockpileEquipmentSection.tsx contains moved markers verbatim and !readOnly gating for Add Equipment, status select, and delete button', () => {
+  assert.ok(fs.existsSync(equipmentSectionPath), 'StockpileEquipmentSection.tsx does not exist');
+  const src = fs.readFileSync(equipmentSectionPath, 'utf8');
+  for (const marker of [
+    'Tools & Equipment',
+    'EQUIPMENT (',
+    'Add Equipment',
+    'home_repair_service',
+    'No tools or physical equipment currently registered at this location.',
+    'View Equipment Detail & Movement History',
+    'Change Equipment Status',
+  ]) {
+    assert.ok(src.includes(marker), `Missing moved marker: ${marker}`);
+  }
+  assert.ok(/\{!readOnly\s*&&[\s\S]*?Add Equipment/.test(src), 'Missing !readOnly gating for Add Equipment');
+  assert.ok(/\{!readOnly\s*&&[\s\S]*?Change Equipment Status[\s\S]*?Delete Equipment/.test(src), 'Missing !readOnly gating for status select and delete button');
+});
+
+check('11. StockpileEquipmentSection.tsx props interface carries exactly 6 props, imports StatusBadge, hoists Record<EquipmentStatus, string> map before equipmentList.map(, and has ZERO useData / useSWRData / apiClient / getProperty', () => {
+  assert.ok(fs.existsSync(equipmentSectionPath), 'StockpileEquipmentSection.tsx does not exist');
+  const src = fs.readFileSync(equipmentSectionPath, 'utf8');
+  const ifaceMatch = src.match(/interface\s+StockpileEquipmentSectionProps\s*\{([\s\S]*?)\}/);
+  assert.ok(ifaceMatch, 'Missing StockpileEquipmentSectionProps interface');
+  const propLines = ifaceMatch[1]
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith('//'));
+  assert.equal(propLines.length, 6, `Expected 6 props in StockpileEquipmentSectionProps, got ${propLines.length}`);
+  for (const prop of [
+    'equipmentList',
+    'readOnly',
+    'onAddEquipment',
+    'onSelectEquipmentForMovement',
+    'onUpdateEquipmentStatus',
+    'onDeleteEquipment',
+  ]) {
+    assert.ok(ifaceMatch[1].includes(prop), `Missing prop ${prop} in StockpileEquipmentSectionProps`);
+  }
+  assert.ok(
+    src.includes("import { StatusBadge } from '../common/StatusBadge'"),
+    'Missing StatusBadge import'
+  );
+  const mapIdx = src.indexOf('Record<EquipmentStatus, string>');
+  const loopIdx = src.indexOf('equipmentList.map(');
+  assert.ok(mapIdx !== -1 && loopIdx !== -1 && mapIdx < loopIdx, 'Record<EquipmentStatus, string> map must be hoisted before equipmentList.map(');
+  for (const forbidden of ['useData', 'useSWRData', 'apiClient', 'getProperty']) {
+    assert.ok(!src.includes(forbidden), `Forbidden reference in StockpileEquipmentSection.tsx: ${forbidden}`);
+  }
+});
+
+check('12. StockpileInventoryView.tsx imports StockpileEquipmentSection from ./StockpileEquipmentSection and renders <StockpileEquipmentSection with all 6 props', () => {
+  assert.ok(fs.existsSync(equipmentSectionPath), 'StockpileEquipmentSection.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    src.includes("import { StockpileEquipmentSection } from './StockpileEquipmentSection'") ||
+      src.includes("import StockpileEquipmentSection from './StockpileEquipmentSection'"),
+    'Missing StockpileEquipmentSection import in StockpileInventoryView.tsx'
+  );
+  const renderMatch = src.match(/<StockpileEquipmentSection[\s\S]*?\/>/);
+  assert.ok(renderMatch, 'Missing <StockpileEquipmentSection ... /> render in StockpileInventoryView.tsx');
+  for (const prop of [
+    'equipmentList={equipmentList}',
+    'readOnly={readOnly}',
+    'onAddEquipment={',
+    'onSelectEquipmentForMovement={',
+    'onUpdateEquipmentStatus={',
+    'onDeleteEquipment={',
+  ]) {
+    assert.ok(renderMatch[0].includes(prop), `Missing prop binding in <StockpileEquipmentSection>: ${prop}`);
+  }
+});
+
+check('13. StockpileInventoryView.tsx no longer contains {/* Equipment / Tools Section, Tools & Equipment, EQUIPMENT ({equipmentList.length}), or No tools or physical equipment currently registered at this location.', () => {
+  assert.ok(fs.existsSync(equipmentSectionPath), 'StockpileEquipmentSection.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(!src.includes('{/* Equipment / Tools Section'), 'Parent still contains {/* Equipment / Tools Section');
+  assert.ok(!src.includes('Tools & Equipment'), 'Parent still contains Tools & Equipment');
+  assert.ok(!src.includes('EQUIPMENT ({equipmentList.length})'), 'Parent still contains EQUIPMENT ({equipmentList.length})');
+  assert.ok(
+    !src.includes('No tools or physical equipment currently registered at this location.'),
+    'Parent still contains No tools or physical equipment currently registered at this location.'
+  );
+});
+
+check('14. StockpileInventoryView.tsx keeps equipmentList derivation, equipment useSWRData hook, readOnly prop, Add Equipment Modal, movement modal, StockpileStoredAppliances render, header block, and main stock list', () => {
+  assert.ok(fs.existsSync(equipmentSectionPath), 'StockpileEquipmentSection.tsx does not exist');
+  const src = fs.readFileSync(parentPath, 'utf8');
+  for (const sym of [
+    'const equipmentList = equipmentData ?? [];',
+    'data: equipmentData',
+    'readOnly = false',
+    'Add Equipment Modal',
+    '<EquipmentMovementSection',
+    '<StockpileStoredAppliances',
+    'Start Count',
+    'Transfer Stock',
+  ]) {
+    assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
+  }
+});
+
+check('15. Line-count arithmetic: parent shrank by at least 90 lines from 1761 and StockpileEquipmentSection.tsx is 130-165 lines', () => {
+  assert.ok(fs.existsSync(equipmentSectionPath), 'StockpileEquipmentSection.tsx does not exist');
+  const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
+  const newLines = fs.readFileSync(equipmentSectionPath, 'utf8').split('\n').length - 1;
+  const shrunk = 1761 - parentLines;
+  assert.ok(shrunk >= 90, `Expected parent to shrink by at least 90 lines from 1761, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(newLines >= 130 && newLines <= 165, `Expected StockpileEquipmentSection.tsx to be 130-165 lines, got ${newLines}`);
+});
+
+check('16. Moved JSX and status map in StockpileEquipmentSection.tsx are byte-identical to 9ebca48 lines 934-1058 (after 4 callback renames) and lines 479-484', () => {
+  assert.ok(fs.existsSync(equipmentSectionPath), 'StockpileEquipmentSection.tsx does not exist');
+  const oldFile = execFileSync('git', ['show', '9ebca48:components/parts/StockpileInventoryView.tsx'], { encoding: 'utf8' });
+  const oldLines = oldFile.split('\n');
+
+  const oldMap = oldLines
+    .slice(478, 484) // lines 479..484 (1-based)
+    .map((l) => l.replace(/^ {2}/, ''))
+    .join('\n');
+
+  let oldInner = oldLines
+    .slice(933, 1058) // lines 934..1058 (1-based)
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n');
+
+  oldInner = oldInner.replace(
+`      <button
+        onClick={() => {
+          setEquipmentName('');
+          setEquipmentCategory('');
+          setEquipmentStatus('unknown');
+          setEquipmentNotes('');
+          setEquipmentError(null);
+          setIsAddEquipmentOpen(true);
+        }}`,
+`      <button
+        onClick={onAddEquipment}`
+  );
+  oldInner = oldInner.replace(
+`            onClick={() => setSelectedEquipmentForMovement(eq)}`,
+`            onClick={() => onSelectEquipmentForMovement(eq)}`
+  );
+  oldInner = oldInner.replace(
+`                onClick={() => setSelectedEquipmentForMovement(eq)}`,
+`                onClick={() => onSelectEquipmentForMovement(eq)}`
+  );
+  oldInner = oldInner.replace(
+`                    onChange={(e) => handleUpdateEquipmentStatus(eq, e.target.value as EquipmentStatus)}`,
+`                    onChange={(e) => onUpdateEquipmentStatus(eq, e.target.value as EquipmentStatus)}`
+  );
+  oldInner = oldInner.replace(
+`                  <button
+                    onClick={() => handleDeleteEquipment(eq)}`,
+`                  <button
+                    onClick={() => onDeleteEquipment(eq)}`
+  );
+
+  const newSrc = fs.readFileSync(equipmentSectionPath, 'utf8');
+  const mapStart = newSrc.indexOf('const equipmentStatusColors: Record<EquipmentStatus, string> = {');
+  assert.ok(mapStart !== -1, 'Could not find equipmentStatusColors map in StockpileEquipmentSection.tsx');
+  const mapEnd = newSrc.indexOf('};', mapStart);
+  assert.ok(mapEnd !== -1, 'Could not find end of equipmentStatusColors map');
+  const newMap = newSrc.slice(mapStart, mapEnd + 2);
+  assert.equal(newMap, oldMap, 'Moved status map does not match 9ebca48 lines 479-484');
+
+  const startIdx = newSrc.indexOf('{/* Equipment / Tools Section (distinct from parts and appliances) */}');
+  assert.ok(startIdx !== -1, 'Could not find {/* Equipment / Tools Section ... */} in StockpileEquipmentSection.tsx');
+  const endIdx = newSrc.indexOf('\n    </>', startIdx);
+  assert.ok(endIdx !== -1, 'Could not find closing </> in StockpileEquipmentSection.tsx');
+  const newInner = newSrc
+    .slice(startIdx, endIdx)
+    .split('\n')
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n');
+
+  assert.equal(newInner, oldInner, 'Moved JSX does not match 9ebca48 lines 934-1058 after callback renames');
 });
 
 console.log(`\nStockpileSplit Tests: ${passes} Passed, ${failures} Failed`);
