@@ -8,6 +8,7 @@ const ticketEditModalPath = path.resolve('components/tickets/detail/TicketEditMo
 const ticketSubJobsPath = path.resolve('components/tickets/detail/TicketSubJobsSection.tsx');
 const ticketIntakeModalPath = path.resolve('components/tickets/TicketIntakeModal.tsx');
 const stockpileViewPath = path.resolve('components/parts/StockpileInventoryView.tsx');
+const moveInstallModalPath = path.resolve('components/parts/StockpileMoveInstallModal.tsx');
 const closeBlockModalPath = path.resolve('components/runsheets/CloseBlockModal.tsx');
 const sopRunViewPath = path.resolve('components/sops/SOPRunView.tsx');
 const ticketVisitModalPath = path.resolve('components/tickets/detail/TicketVisitModal.tsx');
@@ -217,25 +218,25 @@ check('19. TicketIntakeModal.tsx preserves focus:ring-2 and primary highlight va
   assert.ok(selects[0].includes('focus:ring-2 focus:ring-primary/40'), 'Priority <Select> must preserve focus:ring-2 focus:ring-primary/40');
 });
 
-check('20. StockpileInventoryView.tsx imports TextInput, Select, and Textarea from ../common/FormFields', () => {
-  const src = fs.readFileSync(stockpileViewPath, 'utf8');
+check('20. StockpileMoveInstallModal.tsx (retargeted from StockpileInventoryView.tsx) imports TextInput, Select, and Textarea from ../common/FormFields', () => {
+  const src = fs.readFileSync(moveInstallModalPath, 'utf8');
   const importMatch = src.match(/import\s*\{([^}]*)\}\s*from\s*['"]\.\.\/common\/FormFields['"]/);
-  assert.ok(importMatch, 'StockpileInventoryView.tsx does not import from ../common/FormFields');
+  assert.ok(importMatch, 'StockpileMoveInstallModal.tsx does not import from ../common/FormFields');
   for (const name of ['TextInput', 'Select', 'Textarea']) {
-    assert.ok(new RegExp(`\\b${name}\\b`).test(importMatch[1]), `StockpileInventoryView.tsx import missing ${name}`);
+    assert.ok(new RegExp(`\\b${name}\\b`).test(importMatch[1]), `StockpileMoveInstallModal.tsx import missing ${name}`);
   }
 });
 
-check('21. StockpileInventoryView.tsx renders 1 <TextInput, 1 <Select, 1 <Textarea with zero inline w-full px-3 py-2', () => {
-  const src = fs.readFileSync(stockpileViewPath, 'utf8');
+check('21. StockpileMoveInstallModal.tsx (retargeted from StockpileInventoryView.tsx) renders 1 <TextInput, 1 <Select, 1 <Textarea with zero inline w-full px-3 py-2', () => {
+  const src = fs.readFileSync(moveInstallModalPath, 'utf8');
   const textInputs = src.match(/<TextInput\b/g) || [];
   const selects = src.match(/<Select\b/g) || [];
   const textareas = src.match(/<Textarea\b/g) || [];
   const inlineInputs = src.match(/w-full px-3 py-2/g) || [];
-  assert.equal(textInputs.length, 1, `Expected 1 <TextInput in StockpileInventoryView.tsx, found ${textInputs.length}`);
-  assert.equal(selects.length, 1, `Expected 1 <Select in StockpileInventoryView.tsx, found ${selects.length}`);
-  assert.equal(textareas.length, 1, `Expected 1 <Textarea in StockpileInventoryView.tsx, found ${textareas.length}`);
-  assert.equal(inlineInputs.length, 0, `Expected 0 inline w-full px-3 py-2 in StockpileInventoryView.tsx, found ${inlineInputs.length}`);
+  assert.equal(textInputs.length, 1, `Expected 1 <TextInput in StockpileMoveInstallModal.tsx, found ${textInputs.length}`);
+  assert.equal(selects.length, 1, `Expected 1 <Select in StockpileMoveInstallModal.tsx, found ${selects.length}`);
+  assert.equal(textareas.length, 1, `Expected 1 <Textarea in StockpileMoveInstallModal.tsx, found ${textareas.length}`);
+  assert.equal(inlineInputs.length, 0, `Expected 0 inline w-full px-3 py-2 in StockpileMoveInstallModal.tsx, found ${inlineInputs.length}`);
 });
 
 check('22. GUARD: StockpileInventoryView.tsx renders 0 <Field wrappers and keeps text-gray-700 labels untouched', () => {
@@ -246,8 +247,8 @@ check('22. GUARD: StockpileInventoryView.tsx renders 0 <Field wrappers and keeps
   assert.ok(gray700Labels.length >= 3, `Expected at least 3 text-gray-700 labels in StockpileInventoryView.tsx, found ${gray700Labels.length}`);
 });
 
-check('23. StockpileInventoryView.tsx preserves py-2.5, bg-gray-50, and moveDisposition === installed conditional on kit components', () => {
-  const src = fs.readFileSync(stockpileViewPath, 'utf8');
+check('23. StockpileMoveInstallModal.tsx (retargeted from StockpileInventoryView.tsx) preserves py-2.5, bg-gray-50, and moveDisposition === installed conditional on kit components', () => {
+  const src = fs.readFileSync(moveInstallModalPath, 'utf8');
   const selects = src.match(/<Select[\s\S]*?<\/Select>/g) || [];
   assert.equal(selects.length, 1, 'Expected 1 <Select>...</Select> block');
   assert.ok(selects[0].includes('py-2.5') && selects[0].includes('bg-gray-50'), 'Disposition <Select> must preserve py-2.5 and bg-gray-50');
