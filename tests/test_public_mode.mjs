@@ -124,5 +124,56 @@ check('12. PropertyListView.tsx accepts readOnly prop and gates Add Property aff
   assert.ok(propListSrc.includes('readOnly ? false : rawIsEditMode'), 'PropertyListView.tsx must force isEditMode false when readOnly');
 });
 
+check('13. AuthGate.tsx sign-in form contains id="browse-public-button" labelled Browse public inventory', () => {
+  assert.ok(authGateSrc.includes('id="browse-public-button"'), 'AuthGate.tsx missing id="browse-public-button"');
+  assert.ok(authGateSrc.includes('Browse public inventory'), 'AuthGate.tsx missing Browse public inventory label');
+});
+
+check('14. AuthGate.tsx accepts onBrowsePublic callback prop and calls it after setShowLogin(false)', () => {
+  assert.ok(/\bonBrowsePublic\??:\s*\(\)\s*=>\s*void\b/.test(authGateSrc), 'AuthGate.tsx missing onBrowsePublic prop');
+  const btnSlice = authGateSrc.slice(authGateSrc.indexOf('id="browse-public-button"'));
+  assert.ok(
+    /setShowLogin\(false\);\s*onBrowsePublic\?\.\(\)/.test(btnSlice),
+    'browse-public-button handler must call setShowLogin(false) then onBrowsePublic?.()'
+  );
+});
+
+check('15. App.tsx passes onBrowsePublic to AuthGate setting activeView to ViewType.PROPERTIES and clearing authPrompt', () => {
+  assert.ok(
+    /onBrowsePublic=\{\(\)\s*=>\s*\{\s*setActiveView\(ViewType\.PROPERTIES\);\s*setAuthPrompt\(null\);\s*\}\}/.test(appSrc),
+    'App.tsx must pass onBrowsePublic setting ViewType.PROPERTIES and clearing authPrompt'
+  );
+});
+
+check('16. AuthGate.tsx renders browse-public-button outside the forgot/login ternary so it appears in both modes', () => {
+  const formBody = authGateSrc.slice(
+    authGateSrc.indexOf('id="login-form"'),
+    authGateSrc.indexOf('</form>')
+  );
+  const ternaryEnd = formBody.lastIndexOf(')}');
+  const btnPos = formBody.indexOf('id="browse-public-button"');
+  assert.ok(ternaryEnd !== -1 && btnPos > ternaryEnd, 'browse-public-button must render after the authMode ternary so both login and forgot modes show it');
+});
+
+check('17. PUBLIC_VIEWS gated-views boundary is unchanged (8 public views)', () => {
+  const expectedPublic = [
+    'ViewType.PROPERTIES',
+    'ViewType.PROPERTY_LANDING',
+    'ViewType.PROPERTY_DETAIL',
+    'ViewType.APPLIANCES',
+    'ViewType.APPLIANCE_DETAIL',
+    'ViewType.PARTS',
+    'ViewType.STOCKPILE_INVENTORY',
+    'ViewType.RESET_PASSWORD',
+  ];
+  for (const v of expectedPublic) {
+    assert.ok(authGateSrc.includes(v), `Missing ${v} in PUBLIC_VIEWS`);
+  }
+  const m = authGateSrc.match(/export const PUBLIC_VIEWS:\s*ViewType\[\]\s*=\s*\[([\s\S]*?)\];/);
+  assert.ok(m, 'Could not find PUBLIC_VIEWS array');
+  const items = m[1].match(/ViewType\.[A-Z_]+/g) || [];
+  assert.equal(items.length, 8, `Expected 8 PUBLIC_VIEWS, got ${items.length}`);
+});
+
 console.log(`\nPublicMode Tests: ${passes} Passed, ${failures} Failed`);
 process.exit(failures > 0 ? 1 : 0);

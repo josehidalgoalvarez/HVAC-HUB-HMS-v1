@@ -22,6 +22,7 @@ interface AuthGateProps {
   hidePublicBar?: boolean;
   initialPrompt?: 'login' | 'forgot' | null;
   onPromptHandled?: () => void;
+  onBrowsePublic?: () => void;
   children: React.ReactNode;
 }
 
@@ -38,6 +39,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   hidePublicBar = false,
   initialPrompt = null,
   onPromptHandled,
+  onBrowsePublic,
   children,
 }) => {
   const [showLogin, setShowLogin] = useState(false);
@@ -268,6 +270,17 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           </button>
             </>
           )}
+          <button
+            id="browse-public-button"
+            type="button"
+            onClick={() => {
+              setShowLogin(false);
+              onBrowsePublic?.();
+            }}
+            className="mt-3 w-full h-11 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+          >
+            Browse public inventory
+          </button>
         </form>
       </main>
     );

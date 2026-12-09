@@ -170,6 +170,10 @@ const AppContent: React.FC = () => {
         hidePublicBar={activeView === ViewType.RESET_PASSWORD}
         initialPrompt={authPrompt}
         onPromptHandled={() => setAuthPrompt(null)}
+        onBrowsePublic={() => {
+          setActiveView(ViewType.PROPERTIES);
+          setAuthPrompt(null);
+        }}
       >
         <LayoutWrapper
           activeView={activeView}
