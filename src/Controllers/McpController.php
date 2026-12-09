@@ -396,6 +396,32 @@ class McpController
                 ],
             ],
             [
+                'name' => 'list_buy_list',
+                'description' => 'List manual Buy List items, newest first.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'limit' => [
+                            'type' => 'integer',
+                            'description' => 'Optional max items to return (1-100, default 100)',
+                        ],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'list_harvest_candidates',
+                'description' => 'List appliances in vacant units available for parts harvesting.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'q' => [
+                            'type' => 'string',
+                            'description' => 'Optional search string matching name, brand, type, category, or model number',
+                        ],
+                    ],
+                ],
+            ],
+            [
                 'name' => 'create_ticket',
                 'description' => 'Create a ticket: title (or scope), building, optional unit/appliance/WO number, status, priority. Validates every reference before creating; writes the creation audit rows.',
                 'inputSchema' => [
@@ -676,6 +702,12 @@ class McpController
 
             case 'update_unit':
                 return $this->toolUpdateUnit($id, $arguments, $request);
+
+            case 'list_buy_list':
+                return $this->toolListBuyList($id, $arguments);
+
+            case 'list_harvest_candidates':
+                return $this->toolListHarvestCandidates($id, $arguments);
 
             default:
                 return $this->jsonRpcError($id, -32602, "Unknown tool: {$name}");
@@ -2046,6 +2078,54 @@ class McpController
             ]);
         } catch (Throwable $e) {
             return $this->jsonRpcError($id, -32603, 'Failed to update unit: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 23: list_buy_list
+     */
+    private function toolListBuyList(mixed $id, array $args): Response
+    {
+        $limit = 100;
+        if (array_key_exists('limit', $args) && $args['limit'] !== null) {
+            if (!is_numeric($args['limit']) || (int) $args['limit'] != $args['limit']) {
+                return $this->jsonRpcError($id, -32602, 'limit must be an integer between 1 and 100');
+            }
+            $limit = (int) $args['limit'];
+            if ($limit < 1 || $limit > 100) {
+                return $this->jsonRpcError($id, -32602, 'limit must be between 1 and 100');
+            }
+        }
+
+        try {
+            $rows = \App\Models\BuyListItem::findAll();
+            if (count($rows) > $limit) {
+                $rows = array_slice($rows, 0, $limit);
+            }
+            return $this->jsonRpcToolContent($id, $rows);
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to list buy list: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 24: list_harvest_candidates
+     */
+    private function toolListHarvestCandidates(mixed $id, array $args): Response
+    {
+        $query = null;
+        if (array_key_exists('q', $args) && $args['q'] !== null) {
+            if (!is_string($args['q'])) {
+                return $this->jsonRpcError($id, -32602, 'q must be a string');
+            }
+            $query = $args['q'];
+        }
+
+        try {
+            $rows = \App\Models\PartWorkflow::searchHarvestCandidates($query);
+            return $this->jsonRpcToolContent($id, $rows);
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to list harvest candidates: ' . $e->getMessage());
         }
     }
 

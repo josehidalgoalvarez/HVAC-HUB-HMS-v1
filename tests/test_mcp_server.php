@@ -109,7 +109,7 @@ $resList = dispatchJsonRpc($app, $validToken, [
 ]);
 assertMcp($resList['status'] === 200, '3.1 tools/list returns HTTP 200', $passes, $failures);
 $tools = $resList['body']['result']['tools'] ?? [];
-assertMcp(count($tools) === 22, '3.2 tools/list returns exactly 22 tools (got ' . count($tools) . ')', $passes, $failures);
+assertMcp(count($tools) === 24, '3.2 tools/list returns exactly 24 tools (got ' . count($tools) . ')', $passes, $failures);
 
 $expectedToolNames = [
     'list_tickets',
@@ -134,11 +134,13 @@ $expectedToolNames = [
     'move_run_sheet_block',
     'update_ticket',
     'update_unit',
+    'list_buy_list',
+    'list_harvest_candidates',
 ];
 $toolNames = array_column($tools, 'name');
 sort($expectedToolNames);
 sort($toolNames);
-assertMcp($toolNames === $expectedToolNames, '3.3 All 22 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
+assertMcp($toolNames === $expectedToolNames, '3.3 All 24 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
 
 // 6. Tool Call: get_counts matches canonical schema
 $resCounts = dispatchJsonRpc($app, $validToken, [
@@ -1602,6 +1604,101 @@ try {
         'params' => ['name' => 'update_unit', 'arguments' => ['building' => 'Other Bldg']],
     ]);
     assertMcp(($res18_6['body']['error']['code'] ?? 0) === -32602, '18.6 update_unit missing unit/status rejected (-32602)', $passes, $failures);
+
+    // 19.x list_buy_list + list_harvest_candidates
+    $toolByName = [];
+    foreach ($tools as $tDef) {
+        $toolByName[$tDef['name']] = $tDef;
+    }
+    assertMcp(
+        isset($toolByName['list_buy_list']['inputSchema']['properties']['limit'])
+        && isset($toolByName['list_harvest_candidates']['inputSchema']['properties']['q']),
+        '19.1 tools/list includes list_buy_list (limit) and list_harvest_candidates (q) schemas',
+        $passes, $failures
+    );
+
+    // 19.2 list_buy_list returns rows newest-first with expected fields
+    $res19_2 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1901, 'method' => 'tools/call',
+        'params' => ['name' => 'list_buy_list', 'arguments' => ['limit' => 2]],
+    ]);
+    $d19_2 = json_decode($res19_2['body']['result']['content'][0]['text'] ?? '[]', true);
+    $firstBuy = $d19_2[0] ?? [];
+    assertMcp(
+        $res19_2['status'] === 200
+        && is_array($d19_2)
+        && count($d19_2) === 2
+        && ($firstBuy['part_name'] ?? '') === '3000W 208V Element'
+        && array_key_exists('quantity', $firstBuy)
+        && array_key_exists('part_number', $firstBuy)
+        && array_key_exists('supplier', $firstBuy)
+        && array_key_exists('notes', $firstBuy)
+        && array_key_exists('ticket_id', $firstBuy)
+        && array_key_exists('created_at', $firstBuy)
+        && array_key_exists('updated_at', $firstBuy),
+        '19.2 list_buy_list returns newest-first rows with expected fields and limit',
+        $passes, $failures
+    );
+
+    // 19.3 list_buy_list rejects bad limit values
+    $badBuy0 = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 1902, 'method' => 'tools/call', 'params' => ['name' => 'list_buy_list', 'arguments' => ['limit' => 0]]]);
+    $badBuyNeg = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 1903, 'method' => 'tools/call', 'params' => ['name' => 'list_buy_list', 'arguments' => ['limit' => -3]]]);
+    $badBuyHi = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 1904, 'method' => 'tools/call', 'params' => ['name' => 'list_buy_list', 'arguments' => ['limit' => 101]]]);
+    $badBuyStr = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 1905, 'method' => 'tools/call', 'params' => ['name' => 'list_buy_list', 'arguments' => ['limit' => 'abc']]]);
+    assertMcp(
+        ($badBuy0['body']['error']['code'] ?? 0) === -32602
+        && ($badBuyNeg['body']['error']['code'] ?? 0) === -32602
+        && ($badBuyHi['body']['error']['code'] ?? 0) === -32602
+        && ($badBuyStr['body']['error']['code'] ?? 0) === -32602,
+        '19.3 list_buy_list rejects limit 0, negative, >100, and non-integer (-32602)',
+        $passes, $failures
+    );
+
+    // 19.4 list_harvest_candidates returns vacant-unit appliances with full serial_number
+    $pdo->exec("INSERT INTO unit (id, building_id, unit_number, occupancy_status) VALUES (9994, 9991, '999V', 'vacant')");
+    $pdo->exec("INSERT INTO appliance (id, property_id, building_id, unit_id, name, brand, type, category, model_number, serial_number, status) VALUES (9994, 'prop-test-1', 9991, 9994, 'Vacant Harvest Fridge', 'Whirlpool', 'Fridge', 'Kitchen', 'WRT318FZDW', 'SN-FULL-9994-XYZ', 'operational')");
+    $res19_4 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1906, 'method' => 'tools/call',
+        'params' => ['name' => 'list_harvest_candidates', 'arguments' => []],
+    ]);
+    $d19_4 = json_decode($res19_4['body']['result']['content'][0]['text'] ?? '[]', true);
+    $found9994 = null;
+    foreach ($d19_4 as $cand) {
+        if ((int) ($cand['id'] ?? 0) === 9994) {
+            $found9994 = $cand;
+            break;
+        }
+    }
+    assertMcp(
+        $res19_4['status'] === 200
+        && $found9994 !== null
+        && ($found9994['serial_number'] ?? '') === 'SN-FULL-9994-XYZ'
+        && ($found9994['occupancy_status'] ?? '') === 'vacant'
+        && ($found9994['source'] ?? '') === 'harvest'
+        && ($found9994['source_type'] ?? '') === 'vacant_unit'
+        && ($found9994['harvest_first_rank'] ?? 0) === 1,
+        '19.4 list_harvest_candidates returns vacant-unit appliance with untrimmed serial_number',
+        $passes, $failures
+    );
+
+    // 19.5 list_harvest_candidates q filter narrows by model/brand/name
+    $res19_5 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1907, 'method' => 'tools/call',
+        'params' => ['name' => 'list_harvest_candidates', 'arguments' => ['q' => 'WRT318FZDW']],
+    ]);
+    $d19_5 = json_decode($res19_5['body']['result']['content'][0]['text'] ?? '[]', true);
+    assertMcp(
+        $res19_5['status'] === 200 && count($d19_5) === 1 && (int) ($d19_5[0]['id'] ?? 0) === 9994,
+        '19.5 list_harvest_candidates q filter narrows to matching candidate',
+        $passes, $failures
+    );
+
+    // 19.6 list_harvest_candidates rejects non-string q
+    $res19_6 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1908, 'method' => 'tools/call',
+        'params' => ['name' => 'list_harvest_candidates', 'arguments' => ['q' => ['not-a-string']]],
+    ]);
+    assertMcp(($res19_6['body']['error']['code'] ?? 0) === -32602, '19.6 list_harvest_candidates rejects non-string q (-32602)', $passes, $failures);
 
 } finally {
     $pdo->rollBack();
