@@ -937,5 +937,41 @@ check('83. useSWRData< consumers across components/ number 14 while direct apiCl
   assert.equal(apiCallers.length, 40, `Expected 40 direct apiClient. files, found ${apiCallers.length}`);
 });
 
+const swrHookPath = path.resolve('src/offline/useSWRData.ts');
+
+check('84. useSWRData.ts revalidate clears state with setData(null) when fresh === null', () => {
+  const src = fs.readFileSync(swrHookPath, 'utf8');
+  assert.ok(/if\s*\(\s*fresh\s*===\s*null\s*\)[\s\S]*?setData\(null\)/.test(src), 'Expected fresh === null branch calling setData(null)');
+});
+
+check('85. useSWRData.ts revalidate calls appCache.invalidate(key) on fresh === null and never appCache.set(key, null)', () => {
+  const src = fs.readFileSync(swrHookPath, 'utf8');
+  const nullBranch = src.match(/if\s*\(\s*fresh\s*===\s*null\s*\)\s*\{([\s\S]*?)\}/);
+  assert.ok(nullBranch, 'Missing fresh === null block');
+  assert.ok(nullBranch[1].includes('appCache.invalidate(key)'), 'Expected appCache.invalidate(key) in fresh === null branch');
+  assert.ok(!nullBranch[1].includes('appCache.set'), 'Must not call appCache.set in fresh === null branch');
+});
+
+check('86. useSWRData.ts revalidate does not call setIsUpdated on the fresh === null path', () => {
+  const src = fs.readFileSync(swrHookPath, 'utf8');
+  const nullBranch = src.match(/if\s*\(\s*fresh\s*===\s*null\s*\)\s*\{([\s\S]*?)\}/);
+  assert.ok(nullBranch, 'Missing fresh === null block');
+  assert.ok(!nullBranch[1].includes('setIsUpdated'), 'Must not call setIsUpdated in fresh === null branch');
+});
+
+check('87. useSWRData.ts revalidate leaves data untouched when fresh === undefined', () => {
+  const src = fs.readFileSync(swrHookPath, 'utf8');
+  assert.ok(/else\s+if\s*\(\s*fresh\s*!==\s*undefined\s*\)/.test(src), 'Expected else if (fresh !== undefined) so undefined leaves data untouched');
+});
+
+check('88. useSWRData.ts revalidate preserves non-null path (setData diff, appCache.set, onSuccessRef)', () => {
+  const src = fs.readFileSync(swrHookPath, 'utf8');
+  const nonNullBranch = src.match(/else\s+if\s*\(\s*fresh\s*!==\s*undefined\s*\)\s*\{([\s\S]*?)\n\s{8}\}/);
+  assert.ok(nonNullBranch, 'Missing else if (fresh !== undefined) block');
+  assert.ok(nonNullBranch[1].includes('JSON.stringify(prev) !== JSON.stringify(fresh)'), 'Missing diff check');
+  assert.ok(nonNullBranch[1].includes('await appCache.set(key, fresh)'), 'Missing appCache.set(key, fresh)');
+  assert.ok(nonNullBranch[1].includes('onSuccessRef.current?.(fresh)'), 'Missing onSuccessRef.current?.(fresh)');
+});
+
 console.log(`\nuseSWRData Tests: ${passes} Passed, ${failures} Failed`);
 process.exit(failures > 0 ? 1 : 0);

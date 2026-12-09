@@ -562,7 +562,8 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
                           <ExplainableTerm term="completed">Completed</ExplainableTerm>
                         </span>
                         <span className="font-mono font-bold text-emerald-950 dark:text-emerald-100">
-                          Est: {block.estimated_minutes}m | Act: {block.actual_minutes}m
+                          Est: {block.estimated_minutes}m
+                          {block.actual_minutes && block.actual_minutes > 0 ? ` | Act: ${block.actual_minutes}m` : ''}
                           {block.variance_minutes !== null && (
                             <span
                               className={`ml-1 font-bold ${

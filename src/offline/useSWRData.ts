@@ -50,7 +50,10 @@ export function useSWRData<T>(
       setIsRevalidating(true);
       try {
         const fresh = await fetcherRef.current();
-        if (fresh !== undefined && fresh !== null) {
+        if (fresh === null) {
+          setData(null);
+          await appCache.invalidate(key);
+        } else if (fresh !== undefined) {
           setData((prev) => {
             if (prev !== null && JSON.stringify(prev) !== JSON.stringify(fresh)) {
               setIsUpdated(true);

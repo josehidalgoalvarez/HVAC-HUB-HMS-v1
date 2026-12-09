@@ -515,5 +515,11 @@ check('45. DayPlanView.tsx calls getRunSheets() without a date filter for Past d
   assert.ok(/getRunSheets\(\s*\)/.test(src), 'DayPlanView.tsx must call getRunSheets() without a date filter');
 });
 
+check('46. DayPlanView.tsx block card renders | Act: only when block.actual_minutes > 0', () => {
+  const src = fs.readFileSync(dayPlanPath, 'utf8');
+  assert.ok(!src.includes('Est: {block.estimated_minutes}m | Act: {block.actual_minutes}m'), 'Block card must guard Act: {block.actual_minutes}m behind > 0');
+  assert.ok(/block\.actual_minutes\s*&&\s*block\.actual_minutes\s*>\s*0\s*\?\s*`\s*\|\s*Act:\s*\$\{block\.actual_minutes\}m`\s*:\s*''/.test(src), 'Expected block.actual_minutes > 0 guard matching rollup');
+});
+
 console.log(`\nEmptyState Tests: ${passes} Passed, ${failures} Failed`);
 process.exit(failures > 0 ? 1 : 0);
