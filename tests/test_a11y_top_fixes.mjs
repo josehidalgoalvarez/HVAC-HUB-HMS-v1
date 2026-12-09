@@ -329,6 +329,42 @@ assert(
   `9.3 Zero sub-12px text-[9px] classes remain across components (got ${remainingP9})`
 );
 
+// 10. ExplainableTerm tooltip viewport clamping
+const explainableSrc = fs.readFileSync('components/common/ExplainableTerm.tsx', 'utf8');
+const popoverBlock = explainableSrc.slice(explainableSrc.indexOf('Floating explanation popover'));
+assert(
+  !popoverBlock.includes('left-1/2 -translate-x-1/2 bottom-full'),
+  '10.1 ExplainableTerm popover no longer uses unconditional left-1/2 -translate-x-1/2 centering'
+);
+assert(
+  explainableSrc.includes('getBoundingClientRect()'),
+  '10.2 ExplainableTerm measures term rect with getBoundingClientRect() when popover opens'
+);
+assert(
+  explainableSrc.includes('Math.min(256,') &&
+    explainableSrc.includes('viewportWidth - popoverWidth - 8') &&
+    explainableSrc.includes(', 8)'),
+  '10.3 ExplainableTerm clamps popover left to >= 8px from viewport left and right to within 8px of viewport right'
+);
+assert(
+  explainableSrc.includes('termCenter - clampedLeft') &&
+    !popoverBlock.includes('top-full left-1/2 -translate-x-1/2'),
+  '10.4 ExplainableTerm caret position is derived from termCenter rather than hardcoded to popover center'
+);
+assert(
+  explainableSrc.includes("addEventListener('resize'") &&
+    explainableSrc.includes("removeEventListener('resize'"),
+  '10.5 ExplainableTerm recomputes popover position on window resize while open'
+);
+assert(
+  explainableSrc.includes('entry.label') &&
+    explainableSrc.includes('entry.explanation') &&
+    explainableSrc.includes("e.key === 'Escape'") &&
+    explainableSrc.includes("addEventListener('mousedown'") &&
+    explainableSrc.includes("addEventListener('touchstart'"),
+  '10.6 ExplainableTerm tooltip heading, body text, and dismissal behaviour remain unchanged'
+);
+
 console.log(`\n=========================================`);
 console.log(`Accessibility Tests: ${passed} Passed, ${failed} Failed`);
 console.log(`=========================================`);

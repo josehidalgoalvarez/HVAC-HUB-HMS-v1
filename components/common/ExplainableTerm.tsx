@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { getGlossaryEntry } from '../../utils/glossary';
 
 interface ExplainableTermProps {
@@ -22,8 +22,39 @@ export const ExplainableTerm: React.FC<ExplainableTermProps> = ({
   children,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [popoverPos, setPopoverPos] = useState<{ left: number; caretLeft: number } | null>(null);
   const containerRef = useRef<HTMLSpanElement>(null);
   const entry = getGlossaryEntry(term);
+
+  // Measure term rect and clamp popover inside viewport when open or resized
+  useLayoutEffect(() => {
+    if (!isOpen) {
+      setPopoverPos(null);
+      return;
+    }
+
+    const updatePosition = () => {
+      if (!containerRef.current) return;
+      const rect = containerRef.current.getBoundingClientRect();
+      const viewportWidth = window.innerWidth;
+      const popoverWidth = Math.min(256, viewportWidth - 16);
+      const termCenter = rect.left + rect.width / 2;
+      const clampedLeft = Math.min(
+        Math.max(termCenter - popoverWidth / 2, 8),
+        Math.max(8, viewportWidth - popoverWidth - 8)
+      );
+      setPopoverPos({
+        left: clampedLeft - rect.left,
+        caretLeft: termCenter - clampedLeft,
+      });
+    };
+
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+    };
+  }, [isOpen]);
 
   // Close when clicking or tapping outside
   useEffect(() => {
@@ -80,7 +111,8 @@ export const ExplainableTerm: React.FC<ExplainableTermProps> = ({
       {isOpen && (
         <span
           onClick={(e) => e.stopPropagation()}
-          className="absolute z-50 left-1/2 -translate-x-1/2 bottom-full mb-2 w-64 max-w-[85vw] p-2.5 rounded-xl bg-gray-900 text-white dark:bg-neutral-800 dark:text-neutral-100 dark:border dark:border-neutral-700 shadow-xl text-left text-xs font-normal leading-snug animate-fadeIn cursor-default pointer-events-auto"
+          style={{ left: `${popoverPos?.left ?? 0}px` }}
+          className="absolute z-50 bottom-full mb-2 w-64 max-w-[85vw] p-2.5 rounded-xl bg-gray-900 text-white dark:bg-neutral-800 dark:text-neutral-100 dark:border dark:border-neutral-700 shadow-xl text-left text-xs font-normal leading-snug animate-fadeIn cursor-default pointer-events-auto"
         >
           <span className="block font-bold text-primary dark:text-sky-400 mb-1 flex items-center gap-1 uppercase tracking-wider text-xs">
             <span aria-hidden="true" className="material-symbols-outlined text-[13px]">help_outline</span>
@@ -90,7 +122,10 @@ export const ExplainableTerm: React.FC<ExplainableTermProps> = ({
             {entry.explanation}
           </span>
           {/* Subtle triangle caret pointing down */}
-          <span className="absolute top-full left-1/2 -translate-x-1/2 -mt-1 border-4 border-transparent border-t-gray-900 dark:border-t-neutral-800 pointer-events-none" />
+          <span
+            style={{ left: `${popoverPos?.caretLeft ?? 128}px` }}
+            className="absolute top-full -translate-x-1/2 -mt-1 border-4 border-transparent border-t-gray-900 dark:border-t-neutral-800 pointer-events-none"
+          />
         </span>
       )}
     </span>
