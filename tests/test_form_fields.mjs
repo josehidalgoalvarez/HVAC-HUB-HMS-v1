@@ -239,12 +239,12 @@ check('21. StockpileMoveInstallModal.tsx (retargeted from StockpileInventoryView
   assert.equal(inlineInputs.length, 0, `Expected 0 inline w-full px-3 py-2 in StockpileMoveInstallModal.tsx, found ${inlineInputs.length}`);
 });
 
-check('22. GUARD: StockpileInventoryView.tsx renders 0 <Field wrappers and keeps text-gray-700 labels untouched', () => {
-  const src = fs.readFileSync(stockpileViewPath, 'utf8');
+check('22. GUARD: StockpileMoveInstallModal.tsx (retargeted from StockpileInventoryView.tsx) renders 0 <Field wrappers and keeps text-gray-700 labels untouched', () => {
+  const src = fs.readFileSync(moveInstallModalPath, 'utf8');
   const fields = src.match(/<Field\b/g) || [];
   const gray700Labels = src.match(/block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1/g) || [];
-  assert.equal(fields.length, 0, `Expected 0 <Field in StockpileInventoryView.tsx, found ${fields.length}`);
-  assert.ok(gray700Labels.length >= 3, `Expected at least 3 text-gray-700 labels in StockpileInventoryView.tsx, found ${gray700Labels.length}`);
+  assert.equal(fields.length, 0, `Expected 0 <Field in StockpileMoveInstallModal.tsx, found ${fields.length}`);
+  assert.ok(gray700Labels.length >= 3, `Expected at least 3 text-gray-700 labels in StockpileMoveInstallModal.tsx, found ${gray700Labels.length}`);
 });
 
 check('23. StockpileMoveInstallModal.tsx (retargeted from StockpileInventoryView.tsx) preserves py-2.5, bg-gray-50, and moveDisposition === installed conditional on kit components', () => {
