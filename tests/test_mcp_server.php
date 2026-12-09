@@ -109,7 +109,7 @@ $resList = dispatchJsonRpc($app, $validToken, [
 ]);
 assertMcp($resList['status'] === 200, '3.1 tools/list returns HTTP 200', $passes, $failures);
 $tools = $resList['body']['result']['tools'] ?? [];
-assertMcp(count($tools) === 21, '3.2 tools/list returns exactly 21 tools (got ' . count($tools) . ')', $passes, $failures);
+assertMcp(count($tools) === 22, '3.2 tools/list returns exactly 22 tools (got ' . count($tools) . ')', $passes, $failures);
 
 $expectedToolNames = [
     'list_tickets',
@@ -133,11 +133,12 @@ $expectedToolNames = [
     'update_run_sheet_block',
     'move_run_sheet_block',
     'update_ticket',
+    'update_unit',
 ];
 $toolNames = array_column($tools, 'name');
 sort($expectedToolNames);
 sort($toolNames);
-assertMcp($toolNames === $expectedToolNames, '3.3 All 21 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
+assertMcp($toolNames === $expectedToolNames, '3.3 All 22 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
 
 // 6. Tool Call: get_counts matches canonical schema
 $resCounts = dispatchJsonRpc($app, $validToken, [
@@ -1535,6 +1536,72 @@ try {
         '17.8 create_ticket with parent_ticket_id returns parent_ticket_id set',
         $passes, $failures
     );
+
+    // 18.x update_unit
+    $corrBeforeUnit = (int) $pdo->query("SELECT COUNT(*) FROM correction WHERE entity_type = 'unit'")->fetchColumn();
+    $res18_1 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1801, 'method' => 'tools/call',
+        'params' => ['name' => 'update_unit', 'arguments' => ['building' => 'Other Bldg', 'unit' => '999A', 'status' => 'vacant', 'reason' => 'Unit vacated in test']],
+    ]);
+    $d18_1 = json_decode($res18_1['body']['result']['content'][0]['text'] ?? '{}', true);
+    $corrAfterUnit1 = (int) $pdo->query("SELECT COUNT(*) FROM correction WHERE entity_type = 'unit'")->fetchColumn();
+    $res18_1_read = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1802, 'method' => 'tools/call',
+        'params' => ['name' => 'get_unit_appliances', 'arguments' => ['building' => 'Other Bldg', 'unit' => '999A']],
+    ]);
+    $d18_1_read = json_decode($res18_1_read['body']['result']['content'][0]['text'] ?? '{}', true);
+    assertMcp(
+        $res18_1['status'] === 200
+        && ($d18_1['building'] ?? '') === 'Other Bldg'
+        && ($d18_1['unit'] ?? '') === '999A'
+        && ($d18_1['status'] ?? '') === 'vacant'
+        && ($corrAfterUnit1 - $corrBeforeUnit) === 1
+        && ($d18_1_read['unit']['occupancy_status'] ?? '') === 'vacant',
+        '18.1 update_unit sets vacant, writes unit correction row, and get_unit_appliances reads back vacant',
+        $passes, $failures
+    );
+
+    $res18_2 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1803, 'method' => 'tools/call',
+        'params' => ['name' => 'update_unit', 'arguments' => ['building' => 'Other Bldg', 'unit' => '999A', 'status' => 'occupied']],
+    ]);
+    $d18_2 = json_decode($res18_2['body']['result']['content'][0]['text'] ?? '{}', true);
+    $res18_2_read = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1804, 'method' => 'tools/call',
+        'params' => ['name' => 'get_unit_appliances', 'arguments' => ['building' => 'Other Bldg', 'unit' => '999A']],
+    ]);
+    $d18_2_read = json_decode($res18_2_read['body']['result']['content'][0]['text'] ?? '{}', true);
+    assertMcp(
+        $res18_2['status'] === 200
+        && ($d18_2['status'] ?? '') === 'occupied'
+        && ($d18_2_read['unit']['occupancy_status'] ?? '') === 'occupied',
+        '18.2 update_unit sets occupied and get_unit_appliances reads back occupied',
+        $passes, $failures
+    );
+
+    $res18_3 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1805, 'method' => 'tools/call',
+        'params' => ['name' => 'update_unit', 'arguments' => ['building' => 'Nonexistent Building XYZ', 'unit' => '101', 'status' => 'vacant']],
+    ]);
+    assertMcp(($res18_3['body']['error']['code'] ?? 0) === -32602, '18.3 update_unit unknown building rejected (-32602)', $passes, $failures);
+
+    $res18_4 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1806, 'method' => 'tools/call',
+        'params' => ['name' => 'update_unit', 'arguments' => ['building' => 'Other Bldg', 'unit' => 'NOPE999', 'status' => 'vacant']],
+    ]);
+    assertMcp(($res18_4['body']['error']['code'] ?? 0) === -32602, '18.4 update_unit unknown unit rejected (-32602)', $passes, $failures);
+
+    $res18_5 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1807, 'method' => 'tools/call',
+        'params' => ['name' => 'update_unit', 'arguments' => ['building' => 'Other Bldg', 'unit' => '999A', 'status' => 'unknown']],
+    ]);
+    assertMcp(($res18_5['body']['error']['code'] ?? 0) === -32602, '18.5 update_unit invalid status rejected (-32602)', $passes, $failures);
+
+    $res18_6 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1808, 'method' => 'tools/call',
+        'params' => ['name' => 'update_unit', 'arguments' => ['building' => 'Other Bldg']],
+    ]);
+    assertMcp(($res18_6['body']['error']['code'] ?? 0) === -32602, '18.6 update_unit missing unit/status rejected (-32602)', $passes, $failures);
 
 } finally {
     $pdo->rollBack();

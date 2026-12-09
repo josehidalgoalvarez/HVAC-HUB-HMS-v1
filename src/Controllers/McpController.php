@@ -583,6 +583,20 @@ class McpController
                     'required' => ['id'],
                 ],
             ],
+            [
+                'name' => 'update_unit',
+                'description' => 'Update a unit occupancy status (vacant or occupied), resolved strictly by building name/address and unit label.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'building' => ['type' => 'string', 'description' => 'Required building name or address'],
+                        'unit' => ['type' => 'string', 'description' => 'Required unit label / number'],
+                        'status' => ['type' => 'string', 'description' => 'Required new status: vacant or occupied'],
+                        'reason' => ['type' => 'string', 'description' => 'Optional audit reason'],
+                    ],
+                    'required' => ['building', 'unit', 'status'],
+                ],
+            ],
         ];
 
         return $this->jsonRpcResult($id, ['tools' => $tools]);
@@ -659,6 +673,9 @@ class McpController
 
             case 'update_ticket':
                 return $this->toolUpdateTicket($id, $arguments, $request);
+
+            case 'update_unit':
+                return $this->toolUpdateUnit($id, $arguments, $request);
 
             default:
                 return $this->jsonRpcError($id, -32602, "Unknown tool: {$name}");
@@ -1963,6 +1980,73 @@ class McpController
         }
 
         return null;
+    }
+
+    /**
+     * Tool 22: update_unit
+     */
+    private function toolUpdateUnit(mixed $id, array $args, Request $request): Response
+    {
+        $buildingLabel = trim((string) ($args['building'] ?? ''));
+        $unitLabel = trim((string) ($args['unit'] ?? ''));
+        $status = trim((string) ($args['status'] ?? ''));
+
+        if ($buildingLabel === '' || $unitLabel === '' || $status === '') {
+            return $this->jsonRpcError($id, -32602, 'Missing required arguments: building, unit, and status are required');
+        }
+
+        $allowedStatuses = ['vacant', 'occupied'];
+        if (!in_array($status, $allowedStatuses, true)) {
+            return $this->jsonRpcError($id, -32602, "Invalid status '{$status}'. Allowed: " . implode(', ', $allowedStatuses));
+        }
+
+        $bRow = Db::fetchOne(
+            'SELECT id, name, address FROM building WHERE name LIKE ? OR address LIKE ? LIMIT 1',
+            ["%{$buildingLabel}%", "%{$buildingLabel}%"]
+        );
+        if (!$bRow) {
+            return $this->jsonRpcError($id, -32602, "Building not found matching label '{$buildingLabel}'");
+        }
+
+        $buildingId = (int) $bRow['id'];
+        $uRow = Db::fetchOne(
+            'SELECT id, building_id, unit_number, occupancy_status FROM unit WHERE building_id = ? AND unit_number = ? LIMIT 1',
+            [$buildingId, $unitLabel]
+        );
+        if (!$uRow) {
+            return $this->jsonRpcError($id, -32602, "Unit '{$unitLabel}' not found in building '{$bRow['name']}'");
+        }
+
+        $unitId = (int) $uRow['id'];
+        $oldStatus = $uRow['occupancy_status'] !== null ? (string) $uRow['occupancy_status'] : null;
+        $reason = isset($args['reason']) && trim((string) $args['reason']) !== ''
+            ? trim((string) $args['reason'])
+            : 'Updated occupancy_status via MCP update_unit';
+        $userId = $request->getAttribute('user_id');
+
+        try {
+            if ($oldStatus !== $status) {
+                \App\Models\Correction::record(
+                    'unit',
+                    $unitId,
+                    'occupancy_status',
+                    $oldStatus,
+                    $status,
+                    $userId ? (int) $userId : null,
+                    $reason
+                );
+                Db::execute('UPDATE unit SET occupancy_status = ? WHERE id = ?', [$status, $unitId]);
+            }
+
+            return $this->jsonRpcToolContent($id, [
+                'building' => $bRow['name'],
+                'unit' => $uRow['unit_number'],
+                'status' => $status,
+                'occupancy_status' => $status,
+            ]);
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to update unit: ' . $e->getMessage());
+        }
     }
 
     private function jsonRpcToolContent(mixed $id, mixed $data): Response
