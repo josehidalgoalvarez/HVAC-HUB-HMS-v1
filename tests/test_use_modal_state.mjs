@@ -11,6 +11,7 @@ const identifyModalPath = path.resolve('components/tickets/detail/TicketIdentify
 const editModalPath = path.resolve('components/tickets/detail/TicketEditModal.tsx');
 const logPartUseModalPath = path.resolve('components/parts/LogPartUseModal.tsx');
 const stockpileViewPath = path.resolve('components/parts/StockpileInventoryView.tsx');
+const stockpileSharedModalsPath = path.resolve('components/parts/StockpileSharedModals.tsx');
 const partsViewPath = path.resolve('components/parts/PartsView.tsx');
 const addPartModalPath = path.resolve('components/parts/AddPartModal.tsx');
 const stockTransferModalPath = path.resolve('components/parts/StockTransferModal.tsx');
@@ -497,13 +498,15 @@ check('32. LogPartUseModal renders <ModalError message={modalState.error} /> bef
   );
 });
 
-check('33. GUARD: LogPartUseModal takes NO open prop / if (!open) return null; and both parents still conditionally render it on activePartForUsage', () => {
+check('33. GUARD: LogPartUseModal takes NO open prop / if (!open) return null; and StockpileSharedModals + PartsView conditionally render it on activePartForUsage', () => {
   const modalSrc = fs.readFileSync(logPartUseModalPath, 'utf8');
+  const sharedSrc = fs.readFileSync(stockpileSharedModalsPath, 'utf8');
   const stockpileSrc = fs.readFileSync(stockpileViewPath, 'utf8');
   const partsSrc = fs.readFileSync(partsViewPath, 'utf8');
   assert.ok(!/\bopen\s*:\s*boolean\b/.test(modalSrc), 'LogPartUseModal.tsx must not declare open: boolean');
   assert.ok(!modalSrc.includes('if (!open) return null;'), 'LogPartUseModal.tsx must not have if (!open) return null;');
-  assert.ok(stockpileSrc.includes('{activePartForUsage && (') && stockpileSrc.includes('onClose={() => setActivePartForUsage(null)}'), 'StockpileInventoryView.tsx missing conditional activePartForUsage render');
+  assert.ok(sharedSrc.includes('{activePartForUsage && (') && sharedSrc.includes('onClose={onCloseUsage}'), 'StockpileSharedModals.tsx missing conditional activePartForUsage render');
+  assert.ok(stockpileSrc.includes('onCloseUsage={() => setActivePartForUsage(null)}'), 'StockpileInventoryView.tsx missing onCloseUsage prop');
   assert.ok(partsSrc.includes('{activePartForUsage && (') && partsSrc.includes('onClose={() => setActivePartForUsage(null)}'), 'PartsView.tsx missing conditional activePartForUsage render');
 });
 
@@ -586,14 +589,15 @@ check("37. AddPartModal renders <ModalError message={modalState.error} /> before
   );
 });
 
-check('38. StockpileInventoryView declares addPartModal = useModalState(), passes isOpen/onClose, uses addPartModal.open at both opener sites, and closes in handleAddPartSuccess', () => {
+check('38. StockpileInventoryView declares addPartModal = useModalState(), uses addPartModal.open at both opener sites, closes in handleAddPartSuccess, and StockpileSharedModals renders isOpen/onClose', () => {
   const src = fs.readFileSync(stockpileViewPath, 'utf8');
+  const sharedSrc = fs.readFileSync(stockpileSharedModalsPath, 'utf8');
   assert.ok(!/\bisAddPartOpen\b/.test(src), 'StockpileInventoryView.tsx must not reference isAddPartOpen');
   assert.ok(!/\bsetIsAddPartOpen\b/.test(src), 'StockpileInventoryView.tsx must not reference setIsAddPartOpen');
   assert.ok(src.includes('const addPartModal = useModalState();'), 'Missing const addPartModal = useModalState()');
-  assert.ok(src.includes('{addPartModal.isOpen && ('), 'Missing {addPartModal.isOpen && ( wrapper');
-  assert.ok(src.includes('isOpen={addPartModal.isOpen}'), 'Missing isOpen={addPartModal.isOpen}');
-  assert.ok(src.includes('onClose={addPartModal.close}'), 'Missing onClose={addPartModal.close}');
+  assert.ok(sharedSrc.includes('{addPartModal.isOpen && ('), 'StockpileSharedModals missing {addPartModal.isOpen && ( wrapper');
+  assert.ok(sharedSrc.includes('isOpen={addPartModal.isOpen}'), 'StockpileSharedModals missing isOpen={addPartModal.isOpen}');
+  assert.ok(sharedSrc.includes('onClose={addPartModal.close}'), 'StockpileSharedModals missing onClose={addPartModal.close}');
   assert.ok(src.includes('addPartModal.close();'), 'Missing addPartModal.close(); in handleAddPartSuccess');
   const openerMatches = src.match(/\{addPartModal\.open\}/g) || [];
   assert.equal(openerMatches.length, 2, `Expected 2 {addPartModal.open} opener occurrences, got ${openerMatches.length}`);
@@ -694,14 +698,15 @@ check('44. StockTransferModal renders <ModalError message={modalState.error} /> 
   );
 });
 
-check('45. StockpileInventoryView declares transferModal = useModalState(), passes isOpen/onClose, uses transferModal.open at all 3 opener sites, and closes in handleTransferSuccess', () => {
+check('45. StockpileInventoryView declares transferModal = useModalState(), uses transferModal.open at all 3 opener sites, closes in handleTransferSuccess, and StockpileSharedModals renders isOpen/onClose', () => {
   const src = fs.readFileSync(stockpileViewPath, 'utf8');
+  const sharedSrc = fs.readFileSync(stockpileSharedModalsPath, 'utf8');
   assert.ok(!/\bisTransferOpen\b/.test(src), 'StockpileInventoryView.tsx must not reference isTransferOpen');
   assert.ok(!/\bsetIsTransferOpen\b/.test(src), 'StockpileInventoryView.tsx must not reference setIsTransferOpen');
   assert.ok(src.includes('const transferModal = useModalState();'), 'Missing const transferModal = useModalState()');
-  assert.ok(src.includes('{transferModal.isOpen && ('), 'Missing {transferModal.isOpen && ( wrapper');
-  assert.ok(src.includes('isOpen={transferModal.isOpen}'), 'Missing isOpen={transferModal.isOpen}');
-  assert.ok(src.includes('onClose={transferModal.close}'), 'Missing onClose={transferModal.close}');
+  assert.ok(sharedSrc.includes('{transferModal.isOpen && ('), 'StockpileSharedModals missing {transferModal.isOpen && ( wrapper');
+  assert.ok(sharedSrc.includes('isOpen={transferModal.isOpen}'), 'StockpileSharedModals missing isOpen={transferModal.isOpen}');
+  assert.ok(sharedSrc.includes('onClose={transferModal.close}'), 'StockpileSharedModals missing onClose={transferModal.close}');
   assert.ok(src.includes('transferModal.close();'), 'Missing transferModal.close(); in handleTransferSuccess');
   const openerMatches = src.match(/\{transferModal\.open\}/g) || [];
   assert.equal(openerMatches.length, 3, `Expected 3 {transferModal.open} opener occurrences, got ${openerMatches.length}`);

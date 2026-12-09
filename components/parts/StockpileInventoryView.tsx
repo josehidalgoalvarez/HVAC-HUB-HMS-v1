@@ -2,9 +2,8 @@ import React, { useState, useCallback, useMemo } from 'react';
 import { apiClient } from '../../src/api/client';
 import { useSWRData } from '../../src/offline/useSWRData';
 import { PullToRefresh } from '../common/PullToRefresh';
-import { StockTransferModal } from './StockTransferModal';
-import { LogPartUseModal, type LogPartUseResult } from './LogPartUseModal';
-import { AddPartModal } from './AddPartModal';
+import { type LogPartUseResult } from './LogPartUseModal';
+import { StockpileSharedModals } from './StockpileSharedModals';
 import { StockpileStoredAppliances } from './StockpileStoredAppliances';
 import { StockpileEquipmentSection } from './StockpileEquipmentSection';
 import { StockpileAllocationHistoryModal } from './StockpileAllocationHistoryModal';
@@ -945,37 +944,19 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
       />
 
       {/* Modals Reuse */}
-      {transferModal.isOpen && (
-        <StockTransferModal
-          isOpen={transferModal.isOpen}
-          parts={allParts}
-          stockpiles={allStockpiles}
-          initialSourceStockpileId={stockpileId}
-          onClose={transferModal.close}
-          onSuccess={handleTransferSuccess}
-        />
-      )}
-
-      {addPartModal.isOpen && (
-        <AddPartModal
-          isOpen={addPartModal.isOpen}
-          stockpiles={allStockpiles}
-          initialStockpileId={stockpileId}
-          onClose={addPartModal.close}
-          onSuccess={handleAddPartSuccess}
-        />
-      )}
-
-      {activePartForUsage && (
-        <LogPartUseModal
-          part={activePartForUsage}
-          stockpiles={allStockpiles}
-          initialMode={initialUsageMode}
-          initialStockpileId={stockpileId}
-          onClose={() => setActivePartForUsage(null)}
-          onSuccess={handleUsePartSuccess}
-        />
-      )}
+      <StockpileSharedModals
+        transferModal={transferModal}
+        addPartModal={addPartModal}
+        activePartForUsage={activePartForUsage}
+        initialUsageMode={initialUsageMode}
+        allParts={allParts}
+        allStockpiles={allStockpiles}
+        stockpileId={stockpileId}
+        onTransferSuccess={handleTransferSuccess}
+        onAddPartSuccess={handleAddPartSuccess}
+        onUsePartSuccess={handleUsePartSuccess}
+        onCloseUsage={() => setActivePartForUsage(null)}
+      />
 
       {/* Move / Install Appliance Modal */}
       <StockpileMoveInstallModal

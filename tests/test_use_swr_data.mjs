@@ -851,7 +851,9 @@ check('75. StockpileInventoryView.tsx preserves 2 EmptyStates, metrics, useFilte
   for (const sym of ['totalPartsCount', 'totalQuantityUnits', 'lowStockCount', 'tbdCount', 'auditedAllocationIds', 'neverCountedCount', 'lastCountDate', 'isCentralNode', 'useFilteredList']) {
     assert.ok(stockpileInvSrc.includes(sym), `Missing preserved symbol: ${sym}`);
   }
-  assert.ok(stockpileInvSrc.includes('parts={allParts}') && stockpileInvSrc.includes('stockpiles={allStockpiles}') && stockpileInvSrc.includes('auditEvents={auditHistory}'), 'Missing modal props');
+  assert.ok(stockpileInvSrc.includes('allParts={allParts}') && stockpileInvSrc.includes('allStockpiles={allStockpiles}') && stockpileInvSrc.includes('auditEvents={auditHistory}'), 'Missing parent modal props');
+  const sharedModalsSrc = fs.readFileSync(path.resolve('components/parts/StockpileSharedModals.tsx'), 'utf8');
+  assert.ok(sharedModalsSrc.includes('parts={allParts}') && sharedModalsSrc.includes('stockpiles={allStockpiles}'), 'Missing child modal props in StockpileSharedModals.tsx');
 });
 
 check('76. useSWRData< consumers across components/ at least 13 while direct apiClient. files stay 40', () => {

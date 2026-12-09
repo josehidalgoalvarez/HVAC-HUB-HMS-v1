@@ -12,6 +12,7 @@ const equipmentDetailModalPath = path.resolve('components/parts/StockpileEquipme
 const moveInstallModalPath = path.resolve('components/parts/StockpileMoveInstallModal.tsx');
 const addApplianceModalPath = path.resolve('components/parts/StockpileAddApplianceModal.tsx');
 const addEquipmentModalPath = path.resolve('components/parts/StockpileAddEquipmentModal.tsx');
+const sharedModalsPath = path.resolve('components/parts/StockpileSharedModals.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -432,7 +433,7 @@ check('21. StockpileInventoryView.tsx no longer contains {/* Allocation Count Au
   assert.ok(!src.includes('allocHistory'), 'Parent still contains allocHistory');
 });
 
-check('22. StockpileInventoryView.tsx keeps selectedAllocationForHistory state, auditHistory derivation, history useSWRData hook, readOnly prop, header block, main stock list, Stored Appliances/Equipment/MoveInstall/AddAppliance/AddEquipment renders, and remaining modals', () => {
+check('22. StockpileInventoryView.tsx keeps selectedAllocationForHistory state, auditHistory derivation, history useSWRData hook, readOnly prop, header block, main stock list, Stored Appliances/Equipment/MoveInstall/AddAppliance/AddEquipment/SharedModals renders', () => {
   assert.ok(fs.existsSync(allocationHistoryModalPath), 'StockpileAllocationHistoryModal.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -444,7 +445,7 @@ check('22. StockpileInventoryView.tsx keeps selectedAllocationForHistory state, 
     'Transfer Stock',
     '<StockpileStoredAppliances',
     '<StockpileEquipmentSection',
-    'Modals Reuse',
+    '<StockpileSharedModals',
     '<StockpileMoveInstallModal',
     '<StockpileAddApplianceModal',
     '<StockpileAddEquipmentModal',
@@ -582,7 +583,7 @@ check('29. StockpileInventoryView.tsx no longer contains {/* Physical Count Audi
   assert.ok(!src.includes('countEntries['), 'Parent still contains countEntries[');
 });
 
-check('30. StockpileInventoryView.tsx keeps isCountModalOpen / countEntries / isSubmittingCount state, handleCountSubmit, items derivation, readOnly prop, header block, main stock list, Stored Appliances/Equipment/AllocationHistory/MoveInstall/AddAppliance/AddEquipment renders, and Modals Reuse', () => {
+check('30. StockpileInventoryView.tsx keeps isCountModalOpen / countEntries / isSubmittingCount state, handleCountSubmit, items derivation, readOnly prop, header block, main stock list, and all extracted child renders including StockpileSharedModals', () => {
   assert.ok(fs.existsSync(countAuditModalPath), 'StockpileCountAuditModal.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -597,7 +598,7 @@ check('30. StockpileInventoryView.tsx keeps isCountModalOpen / countEntries / is
     '<StockpileStoredAppliances',
     '<StockpileEquipmentSection',
     '<StockpileAllocationHistoryModal',
-    'Modals Reuse',
+    '<StockpileSharedModals',
     '<StockpileMoveInstallModal',
     '<StockpileAddApplianceModal',
     '<StockpileAddEquipmentModal',
@@ -731,7 +732,7 @@ check('37. StockpileInventoryView.tsx no longer contains {/* Read-Only Equipment
   assert.ok(!src.includes('<EquipmentMovementSection'), 'Parent still contains <EquipmentMovementSection');
 });
 
-check('38. StockpileInventoryView.tsx keeps selectedEquipmentForMovement state, auditHistory derivation, stockpile memo, readOnly prop, header block, main stock list, all extracted child renders including AddEquipment, and Modals Reuse', () => {
+check('38. StockpileInventoryView.tsx keeps selectedEquipmentForMovement state, auditHistory derivation, stockpile memo, readOnly prop, header block, main stock list, and all extracted child renders including StockpileSharedModals', () => {
   assert.ok(fs.existsSync(equipmentDetailModalPath), 'StockpileEquipmentDetailModal.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -745,7 +746,7 @@ check('38. StockpileInventoryView.tsx keeps selectedEquipmentForMovement state, 
     '<StockpileEquipmentSection',
     '<StockpileAllocationHistoryModal',
     '<StockpileCountAuditModal',
-    'Modals Reuse',
+    '<StockpileSharedModals',
     '<StockpileMoveInstallModal',
     '<StockpileAddApplianceModal',
     '<StockpileAddEquipmentModal',
@@ -934,7 +935,7 @@ check('47. Moved JSX in StockpileMoveInstallModal.tsx is byte-identical to 49dfa
   assert.equal(newInner, oldInner, 'Moved JSX does not match 49dfa2d lines 979-1068 after named replacements');
 });
 
-check('48. StockpileInventoryView.tsx keeps move state, handleApplianceMoveSubmit, all 5 previous child renders, StockpileAddApplianceModal render, StockpileAddEquipmentModal render, and Modals Reuse', () => {
+check('48. StockpileInventoryView.tsx keeps move state, handleApplianceMoveSubmit, all 5 previous child renders, StockpileAddApplianceModal, StockpileAddEquipmentModal, and StockpileSharedModals renders', () => {
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
     'movingAppliance',
@@ -950,7 +951,7 @@ check('48. StockpileInventoryView.tsx keeps move state, handleApplianceMoveSubmi
     '<StockpileAllocationHistoryModal',
     '<StockpileCountAuditModal',
     '<StockpileEquipmentDetailModal',
-    'Modals Reuse',
+    '<StockpileSharedModals',
     '<StockpileAddApplianceModal',
     '<StockpileAddEquipmentModal',
   ]) {
@@ -1292,7 +1293,7 @@ check('63. Moved JSX in StockpileAddEquipmentModal.tsx is byte-identical to 4521
   assert.equal(newInner, oldInner, 'Moved JSX does not match 45213ce lines 1014-1141 after named replacements');
 });
 
-check('64. StockpileInventoryView.tsx keeps add-equipment state, handleAddEquipmentSubmit, all 7 previous child renders, and Modals Reuse', () => {
+check('64. StockpileInventoryView.tsx keeps add-equipment state, handleAddEquipmentSubmit, all 7 previous child renders, and StockpileSharedModals render', () => {
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
     'isAddEquipmentOpen',
@@ -1312,7 +1313,163 @@ check('64. StockpileInventoryView.tsx keeps add-equipment state, handleAddEquipm
     '<StockpileEquipmentDetailModal',
     '<StockpileMoveInstallModal',
     '<StockpileAddApplianceModal',
-    'Modals Reuse',
+    '<StockpileSharedModals',
+  ]) {
+    assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
+  }
+});
+
+console.log('\n--- StockpileInventoryView Split Tests (Rank 12 Run 9: Modals Reuse / StockpileSharedModals) ---');
+
+check('65. components/parts/StockpileSharedModals.tsx exists and exports StockpileSharedModals', () => {
+  assert.ok(fs.existsSync(sharedModalsPath), 'StockpileSharedModals.tsx does not exist');
+  const src = fs.readFileSync(sharedModalsPath, 'utf8');
+  assert.ok(
+    /export\s+(?:const|function)\s+StockpileSharedModals\b/.test(src),
+    'StockpileSharedModals.tsx does not export StockpileSharedModals'
+  );
+});
+
+check('66. StockpileSharedModals.tsx contains moved modal renders and conditionals verbatim', () => {
+  assert.ok(fs.existsSync(sharedModalsPath), 'StockpileSharedModals.tsx does not exist');
+  const src = fs.readFileSync(sharedModalsPath, 'utf8');
+  for (const marker of [
+    '<StockTransferModal',
+    '<AddPartModal',
+    '<LogPartUseModal',
+    'transferModal.isOpen',
+    'addPartModal.isOpen',
+    'activePartForUsage',
+  ]) {
+    assert.ok(src.includes(marker), `Missing moved marker: ${marker}`);
+  }
+});
+
+check('67. StockpileSharedModals.tsx defines exact 11-prop interface and has zero useData/useSWRData/apiClient/getProperty/useState refs', () => {
+  assert.ok(fs.existsSync(sharedModalsPath), 'StockpileSharedModals.tsx does not exist');
+  const src = fs.readFileSync(sharedModalsPath, 'utf8');
+  const ifaceMatch = src.match(/interface\s+StockpileSharedModalsProps\s*\{([\s\S]*?)\}/);
+  assert.ok(ifaceMatch, 'Missing StockpileSharedModalsProps interface');
+  const propNames = ifaceMatch[1]
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('//'))
+    .map((l) => l.split(':')[0].trim());
+  assert.deepEqual(propNames, [
+    'transferModal',
+    'addPartModal',
+    'activePartForUsage',
+    'initialUsageMode',
+    'allParts',
+    'allStockpiles',
+    'stockpileId',
+    'onTransferSuccess',
+    'onAddPartSuccess',
+    'onUsePartSuccess',
+    'onCloseUsage',
+  ]);
+  for (const forbidden of ['useData', 'useSWRData', 'apiClient', 'getProperty', 'useState']) {
+    assert.ok(!src.includes(forbidden), `Forbidden reference in child: ${forbidden}`);
+  }
+});
+
+check('68. StockpileInventoryView.tsx imports StockpileSharedModals and renders <StockpileSharedModals with all 11 props', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    /import\s*\{\s*StockpileSharedModals\s*\}\s*from\s*['"]\.\/StockpileSharedModals['"]/.test(src),
+    'Parent missing StockpileSharedModals import'
+  );
+  const usageMatch = src.match(/<StockpileSharedModals[\s\S]*?\/>/);
+  assert.ok(usageMatch, 'Parent missing <StockpileSharedModals ... />');
+  for (const prop of [
+    'transferModal={transferModal}',
+    'addPartModal={addPartModal}',
+    'activePartForUsage={activePartForUsage}',
+    'initialUsageMode={initialUsageMode}',
+    'allParts={allParts}',
+    'allStockpiles={allStockpiles}',
+    'stockpileId={stockpileId}',
+    'onTransferSuccess={handleTransferSuccess}',
+    'onAddPartSuccess={handleAddPartSuccess}',
+    'onUsePartSuccess={handleUsePartSuccess}',
+    'onCloseUsage={() => setActivePartForUsage(null)}',
+  ]) {
+    assert.ok(usageMatch[0].includes(prop), `Parent render missing prop: ${prop}`);
+  }
+});
+
+check('69. StockpileInventoryView.tsx no longer contains <StockTransferModal, <AddPartModal, <LogPartUseModal, or their imports', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(src.includes('{/* Modals Reuse */}'), 'Parent should keep {/* Modals Reuse */} comment');
+  assert.ok(!src.includes('<StockTransferModal'), 'Parent still contains <StockTransferModal');
+  assert.ok(!src.includes('<AddPartModal'), 'Parent still contains <AddPartModal');
+  assert.ok(!src.includes('<LogPartUseModal'), 'Parent still contains <LogPartUseModal');
+  assert.ok(!src.includes('./StockTransferModal'), 'Parent still imports ./StockTransferModal');
+  assert.ok(!src.includes('./AddPartModal'), 'Parent still imports ./AddPartModal');
+});
+
+check('70. Line-count arithmetic: parent shrank by at least 15 lines from 1,059 and StockpileSharedModals.tsx is 45-75 lines', () => {
+  assert.ok(fs.existsSync(sharedModalsPath), 'StockpileSharedModals.tsx does not exist');
+  const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
+  const newLines = fs.readFileSync(sharedModalsPath, 'utf8').split('\n').length - 1;
+  const shrunk = 1059 - parentLines;
+  assert.ok(shrunk >= 15, `Expected parent to shrink by at least 15 lines from 1059, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(newLines >= 45 && newLines <= 75, `Expected StockpileSharedModals.tsx to be 45-75 lines, got ${newLines}`);
+});
+
+check('71. Moved JSX in StockpileSharedModals.tsx is byte-identical to a421e8f lines 948-978 after named replacements', () => {
+  assert.ok(fs.existsSync(sharedModalsPath), 'StockpileSharedModals.tsx does not exist');
+  const oldFile = execFileSync('git', ['show', 'a421e8f:components/parts/StockpileInventoryView.tsx'], { encoding: 'utf8' });
+  let oldInner = oldFile
+    .split('\n')
+    .slice(947, 978) // lines 948..978 (1-based)
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n');
+
+  oldInner = oldInner
+    .split('handleTransferSuccess')
+    .join('onTransferSuccess')
+    .split('handleAddPartSuccess')
+    .join('onAddPartSuccess')
+    .split('handleUsePartSuccess')
+    .join('onUsePartSuccess')
+    .split('() => setActivePartForUsage(null)')
+    .join('onCloseUsage');
+
+  const newSrc = fs.readFileSync(sharedModalsPath, 'utf8');
+  const startIdx = newSrc.indexOf('{transferModal.isOpen && (');
+  assert.ok(startIdx !== -1, 'Could not find {transferModal.isOpen && ( in StockpileSharedModals.tsx');
+  const endIdx = newSrc.indexOf('\n    </>', startIdx);
+  assert.ok(endIdx !== -1, 'Could not find closing </> in StockpileSharedModals.tsx');
+  const newInner = newSrc
+    .slice(startIdx, endIdx)
+    .split('\n')
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n');
+
+  assert.equal(newInner, oldInner, 'Moved JSX does not match a421e8f lines 948-978 after named replacements');
+});
+
+check('72. StockpileInventoryView.tsx keeps transferModal, addPartModal, activePartForUsage, initialUsageMode, 3 success handlers, and all 8 previous child renders', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  for (const sym of [
+    'transferModal',
+    'addPartModal',
+    'activePartForUsage',
+    'initialUsageMode',
+    'handleTransferSuccess',
+    'handleAddPartSuccess',
+    'handleUsePartSuccess',
+    'Start Count',
+    'Transfer Stock',
+    '<StockpileStoredAppliances',
+    '<StockpileEquipmentSection',
+    '<StockpileAllocationHistoryModal',
+    '<StockpileCountAuditModal',
+    '<StockpileEquipmentDetailModal',
+    '<StockpileMoveInstallModal',
+    '<StockpileAddApplianceModal',
+    '<StockpileAddEquipmentModal',
   ]) {
     assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
   }
