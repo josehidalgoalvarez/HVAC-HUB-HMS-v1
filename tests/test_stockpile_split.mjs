@@ -10,6 +10,7 @@ const allocationHistoryModalPath = path.resolve('components/parts/StockpileAlloc
 const countAuditModalPath = path.resolve('components/parts/StockpileCountAuditModal.tsx');
 const equipmentDetailModalPath = path.resolve('components/parts/StockpileEquipmentDetailModal.tsx');
 const moveInstallModalPath = path.resolve('components/parts/StockpileMoveInstallModal.tsx');
+const addApplianceModalPath = path.resolve('components/parts/StockpileAddApplianceModal.tsx');
 
 let passes = 0;
 let failures = 0;
@@ -98,14 +99,14 @@ check('5. StockpileInventoryView.tsx no longer contains {/* Stored Appliances Se
   assert.ok(!src.includes('Appliance ({storedAppliances.length})'), 'Parent still contains Appliance ({storedAppliances.length})');
 });
 
-check('6. StockpileInventoryView.tsx keeps storedAppliances derivation, appliances useSWRData hook, readOnly prop, Add Appliance modal, StockpileMoveInstallModal render, header block, and main stock list', () => {
+check('6. StockpileInventoryView.tsx keeps storedAppliances derivation, appliances useSWRData hook, readOnly prop, StockpileAddApplianceModal render, StockpileMoveInstallModal render, header block, and main stock list', () => {
   assert.ok(fs.existsSync(storedAppliancesPath), 'StockpileStoredAppliances.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
     'const storedAppliances = appliancesData ?? [];',
     'data: appliancesData',
     'readOnly = false',
-    'Add Appliance to Storage Modal',
+    '<StockpileAddApplianceModal',
     '<StockpileMoveInstallModal',
     'Start Count',
     'Transfer Stock',
@@ -430,7 +431,7 @@ check('21. StockpileInventoryView.tsx no longer contains {/* Allocation Count Au
   assert.ok(!src.includes('allocHistory'), 'Parent still contains allocHistory');
 });
 
-check('22. StockpileInventoryView.tsx keeps selectedAllocationForHistory state, auditHistory derivation, history useSWRData hook, readOnly prop, header block, main stock list, Stored Appliances/Equipment/MoveInstall renders, and remaining modals', () => {
+check('22. StockpileInventoryView.tsx keeps selectedAllocationForHistory state, auditHistory derivation, history useSWRData hook, readOnly prop, header block, main stock list, Stored Appliances/Equipment/MoveInstall/AddAppliance renders, and remaining modals', () => {
   assert.ok(fs.existsSync(allocationHistoryModalPath), 'StockpileAllocationHistoryModal.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -444,7 +445,7 @@ check('22. StockpileInventoryView.tsx keeps selectedAllocationForHistory state, 
     '<StockpileEquipmentSection',
     'Modals Reuse',
     '<StockpileMoveInstallModal',
-    'Add Appliance to Storage Modal',
+    '<StockpileAddApplianceModal',
     'Add Equipment Modal',
   ]) {
     assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
@@ -580,7 +581,7 @@ check('29. StockpileInventoryView.tsx no longer contains {/* Physical Count Audi
   assert.ok(!src.includes('countEntries['), 'Parent still contains countEntries[');
 });
 
-check('30. StockpileInventoryView.tsx keeps isCountModalOpen / countEntries / isSubmittingCount state, handleCountSubmit, items derivation, readOnly prop, header block, main stock list, Stored Appliances/Equipment/AllocationHistory/MoveInstall renders, and remaining modals', () => {
+check('30. StockpileInventoryView.tsx keeps isCountModalOpen / countEntries / isSubmittingCount state, handleCountSubmit, items derivation, readOnly prop, header block, main stock list, Stored Appliances/Equipment/AllocationHistory/MoveInstall/AddAppliance renders, and remaining modals', () => {
   assert.ok(fs.existsSync(countAuditModalPath), 'StockpileCountAuditModal.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -597,7 +598,7 @@ check('30. StockpileInventoryView.tsx keeps isCountModalOpen / countEntries / is
     '<StockpileAllocationHistoryModal',
     'Modals Reuse',
     '<StockpileMoveInstallModal',
-    'Add Appliance to Storage Modal',
+    '<StockpileAddApplianceModal',
     'Add Equipment Modal',
   ]) {
     assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
@@ -729,7 +730,7 @@ check('37. StockpileInventoryView.tsx no longer contains {/* Read-Only Equipment
   assert.ok(!src.includes('<EquipmentMovementSection'), 'Parent still contains <EquipmentMovementSection');
 });
 
-check('38. StockpileInventoryView.tsx keeps selectedEquipmentForMovement state, auditHistory derivation, stockpile memo, readOnly prop, header block, main stock list, all extracted child renders including StockpileMoveInstallModal, and remaining modals', () => {
+check('38. StockpileInventoryView.tsx keeps selectedEquipmentForMovement state, auditHistory derivation, stockpile memo, readOnly prop, header block, main stock list, all extracted child renders including StockpileMoveInstallModal and StockpileAddApplianceModal, and remaining modals', () => {
   assert.ok(fs.existsSync(equipmentDetailModalPath), 'StockpileEquipmentDetailModal.tsx does not exist');
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
@@ -745,7 +746,7 @@ check('38. StockpileInventoryView.tsx keeps selectedEquipmentForMovement state, 
     '<StockpileCountAuditModal',
     'Modals Reuse',
     '<StockpileMoveInstallModal',
-    'Add Appliance to Storage Modal',
+    '<StockpileAddApplianceModal',
     'Add Equipment Modal',
   ]) {
     assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
@@ -932,7 +933,7 @@ check('47. Moved JSX in StockpileMoveInstallModal.tsx is byte-identical to 49dfa
   assert.equal(newInner, oldInner, 'Moved JSX does not match 49dfa2d lines 979-1068 after named replacements');
 });
 
-check('48. StockpileInventoryView.tsx keeps move state, handleApplianceMoveSubmit, all 5 previous child renders, and remaining modals', () => {
+check('48. StockpileInventoryView.tsx keeps move state, handleApplianceMoveSubmit, all 5 previous child renders, StockpileAddApplianceModal render, and remaining modals', () => {
   const src = fs.readFileSync(parentPath, 'utf8');
   for (const sym of [
     'movingAppliance',
@@ -949,7 +950,191 @@ check('48. StockpileInventoryView.tsx keeps move state, handleApplianceMoveSubmi
     '<StockpileCountAuditModal',
     '<StockpileEquipmentDetailModal',
     'Modals Reuse',
-    'Add Appliance to Storage Modal',
+    '<StockpileAddApplianceModal',
+    'Add Equipment Modal',
+  ]) {
+    assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
+  }
+});
+
+console.log('\n--- StockpileInventoryView Split Tests (Rank 12 Run 7: Add Appliance to Storage Modal) ---');
+
+check('49. components/parts/StockpileAddApplianceModal.tsx exists and exports StockpileAddApplianceModal', () => {
+  assert.ok(fs.existsSync(addApplianceModalPath), 'StockpileAddApplianceModal.tsx does not exist');
+  const src = fs.readFileSync(addApplianceModalPath, 'utf8');
+  assert.ok(
+    /export\s+(?:const|function)\s+StockpileAddApplianceModal\b/.test(src),
+    'StockpileAddApplianceModal.tsx does not export StockpileAddApplianceModal'
+  );
+});
+
+check('50. StockpileAddApplianceModal.tsx contains moved modal markers verbatim', () => {
+  assert.ok(fs.existsSync(addApplianceModalPath), 'StockpileAddApplianceModal.tsx does not exist');
+  const src = fs.readFileSync(addApplianceModalPath, 'utf8');
+  for (const marker of [
+    'Add Stored Appliance',
+    'Register appliance at',
+    'Storage Location',
+    'Type / Label',
+    'Condition / State',
+    'Model Number',
+    'Serial Number',
+    'Notes / Provenance',
+    'Add Appliance',
+  ]) {
+    assert.ok(src.includes(marker), `Missing moved marker: ${marker}`);
+  }
+});
+
+check('51. StockpileAddApplianceModal.tsx defines exact 16-prop interface, renders {isOpen && (, uses native inputs with zero FormFields/data/apiClient refs', () => {
+  assert.ok(fs.existsSync(addApplianceModalPath), 'StockpileAddApplianceModal.tsx does not exist');
+  const src = fs.readFileSync(addApplianceModalPath, 'utf8');
+  const ifaceMatch = src.match(/interface\s+StockpileAddApplianceModalProps\s*\{([\s\S]*?)\}/);
+  assert.ok(ifaceMatch, 'Missing StockpileAddApplianceModalProps interface');
+  const propNames = ifaceMatch[1]
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('//'))
+    .map((l) => l.split(':')[0].trim());
+  assert.deepEqual(propNames, [
+    'isOpen',
+    'stockpileName',
+    'applianceError',
+    'applianceType',
+    'applianceStatus',
+    'applianceModel',
+    'applianceSerial',
+    'applianceNotes',
+    'isSubmittingAppliance',
+    'onClose',
+    'onSubmit',
+    'onApplianceTypeChange',
+    'onApplianceStatusChange',
+    'onApplianceModelChange',
+    'onApplianceSerialChange',
+    'onApplianceNotesChange',
+  ]);
+  assert.ok(src.includes('{isOpen && ('), 'Missing {isOpen && ( conditional');
+  assert.ok(src.includes('<input') && src.includes('<select') && src.includes('<textarea'), 'Expected native input, select, textarea elements');
+  for (const forbidden of ['FormFields', 'useData', 'useSWRData', 'apiClient', 'getProperty']) {
+    assert.ok(!src.includes(forbidden), `Forbidden reference in child: ${forbidden}`);
+  }
+});
+
+check('52. StockpileInventoryView.tsx imports StockpileAddApplianceModal and renders <StockpileAddApplianceModal with all 16 props', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    /import\s*\{\s*StockpileAddApplianceModal\s*\}\s*from\s*['"]\.\/StockpileAddApplianceModal['"]/.test(src),
+    'Parent missing StockpileAddApplianceModal import'
+  );
+  const usageMatch = src.match(/<StockpileAddApplianceModal[\s\S]*?\/>/);
+  assert.ok(usageMatch, 'Parent missing <StockpileAddApplianceModal ... />');
+  for (const prop of [
+    'isOpen={isAddApplianceOpen}',
+    'stockpileName={stockpile?.name}',
+    'applianceError={applianceError}',
+    'applianceType={applianceType}',
+    'applianceStatus={applianceStatus}',
+    'applianceModel={applianceModel}',
+    'applianceSerial={applianceSerial}',
+    'applianceNotes={applianceNotes}',
+    'isSubmittingAppliance={isSubmittingAppliance}',
+    'onClose={() => setIsAddApplianceOpen(false)}',
+    'onSubmit={handleAddApplianceSubmit}',
+    'onApplianceTypeChange={setApplianceType}',
+    'onApplianceStatusChange={setApplianceStatus}',
+    'onApplianceModelChange={setApplianceModel}',
+    'onApplianceSerialChange={setApplianceSerial}',
+    'onApplianceNotesChange={setApplianceNotes}',
+  ]) {
+    assert.ok(usageMatch[0].includes(prop), `Parent render missing prop: ${prop}`);
+  }
+});
+
+check('53. StockpileInventoryView.tsx no longer contains moved Add Appliance modal JSX (keeps comment and child render)', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(src.includes('{/* Add Appliance to Storage Modal */}'), 'Parent should keep {/* Add Appliance to Storage Modal */} comment');
+  assert.ok(!/>\s*Add Stored Appliance\s*</.test(src), 'Parent still contains Add Stored Appliance heading');
+  assert.ok(!src.includes('Type / Label'), 'Parent still contains Type / Label');
+  assert.ok(!src.includes('Model Number'), 'Parent still contains Model Number');
+  assert.ok(!src.includes('Serial Number'), 'Parent still contains Serial Number');
+  assert.ok(!src.includes('TO CONFIRM flags'), 'Parent still contains TO CONFIRM flags');
+  assert.ok(!src.includes('Register appliance at'), 'Parent still contains Register appliance at');
+});
+
+check('54. Line-count arithmetic: parent shrank by at least 110 lines from 1,293 and StockpileAddApplianceModal.tsx is 160-190 lines', () => {
+  assert.ok(fs.existsSync(addApplianceModalPath), 'StockpileAddApplianceModal.tsx does not exist');
+  const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
+  const newLines = fs.readFileSync(addApplianceModalPath, 'utf8').split('\n').length - 1;
+  const shrunk = 1293 - parentLines;
+  assert.ok(shrunk >= 110, `Expected parent to shrink by at least 110 lines from 1293, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(newLines >= 160 && newLines <= 190, `Expected StockpileAddApplianceModal.tsx to be 160-190 lines, got ${newLines}`);
+});
+
+check('55. Moved JSX in StockpileAddApplianceModal.tsx is byte-identical to 2961679 lines 993-1134 after named replacements', () => {
+  assert.ok(fs.existsSync(addApplianceModalPath), 'StockpileAddApplianceModal.tsx does not exist');
+  const oldFile = execFileSync('git', ['show', '2961679:components/parts/StockpileInventoryView.tsx'], { encoding: 'utf8' });
+  let oldInner = oldFile
+    .split('\n')
+    .slice(992, 1134) // lines 993..1134 (1-based)
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n');
+
+  oldInner = oldInner
+    .split('{isAddApplianceOpen && (')
+    .join('{isOpen && (')
+    .split('setIsAddApplianceOpen(false)')
+    .join('onClose()')
+    .split('handleAddApplianceSubmit')
+    .join('onSubmit')
+    .split('setApplianceType(')
+    .join('onApplianceTypeChange(')
+    .split('setApplianceStatus(')
+    .join('onApplianceStatusChange(')
+    .split('setApplianceModel(')
+    .join('onApplianceModelChange(')
+    .split('setApplianceSerial(')
+    .join('onApplianceSerialChange(')
+    .split('setApplianceNotes(')
+    .join('onApplianceNotesChange(')
+    .split('stockpile?.name')
+    .join('stockpileName');
+
+  const newSrc = fs.readFileSync(addApplianceModalPath, 'utf8');
+  const startIdx = newSrc.indexOf('{isOpen && (');
+  assert.ok(startIdx !== -1, 'Could not find {isOpen && ( in StockpileAddApplianceModal.tsx');
+  const endIdx = newSrc.indexOf('\n    </>', startIdx);
+  assert.ok(endIdx !== -1, 'Could not find closing </> in StockpileAddApplianceModal.tsx');
+  const newInner = newSrc
+    .slice(startIdx, endIdx)
+    .split('\n')
+    .map((l) => l.replace(/^ {6}/, ''))
+    .join('\n');
+
+  assert.equal(newInner, oldInner, 'Moved JSX does not match 2961679 lines 993-1134 after named replacements');
+});
+
+check('56. StockpileInventoryView.tsx keeps add-appliance state, handleAddApplianceSubmit, all 6 previous child renders, and Add Equipment modal', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  for (const sym of [
+    'isAddApplianceOpen',
+    'applianceType',
+    'applianceModel',
+    'applianceSerial',
+    'applianceStatus',
+    'applianceNotes',
+    'applianceError',
+    'isSubmittingAppliance',
+    'handleAddApplianceSubmit',
+    'Start Count',
+    'Transfer Stock',
+    '<StockpileStoredAppliances',
+    '<StockpileEquipmentSection',
+    '<StockpileAllocationHistoryModal',
+    '<StockpileCountAuditModal',
+    '<StockpileEquipmentDetailModal',
+    '<StockpileMoveInstallModal',
+    'Modals Reuse',
     'Add Equipment Modal',
   ]) {
     assert.ok(src.includes(sym), `Parent missing preserved symbol: ${sym}`);
