@@ -69,6 +69,57 @@ export function abbreviateStockpileName(name: string): string {
   return out.trim();
 }
 
+export type StockpileGroup = 'Mechanical rooms' | 'Storage depots' | 'Sea cans';
+
+export function getStockpileGroup(name: string): StockpileGroup {
+  const s = (name || '').trim();
+  if (/mech room/i.test(s)) return 'Mechanical rooms';
+  if (/sea can|sea container/i.test(s)) return 'Sea cans';
+  return 'Storage depots';
+}
+
+const GROUP_ORDER: StockpileGroup[] = ['Mechanical rooms', 'Storage depots', 'Sea cans'];
+
+const GROUP_STYLES: Record<
+  StockpileGroup,
+  {
+    icon: string;
+    headerClass: string;
+    dotClass: string;
+    selectedClass: string;
+    unselectedClass: string;
+    dashedClass: string;
+  }
+> = {
+  'Mechanical rooms': {
+    icon: 'thermostat',
+    headerClass: 'text-amber-800 dark:text-amber-200',
+    dotClass: 'bg-amber-500',
+    selectedClass: 'bg-amber-500 text-brand-black font-bold shadow-xs',
+    unselectedClass:
+      'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-100 border border-amber-300 dark:border-amber-800 hover:bg-amber-100/80 dark:hover:bg-amber-950/60',
+    dashedClass: '',
+  },
+  'Storage depots': {
+    icon: 'warehouse',
+    headerClass: 'text-primary dark:text-sky-300',
+    dotClass: 'bg-primary',
+    selectedClass: 'bg-primary text-white font-bold shadow-xs',
+    unselectedClass:
+      'bg-sky-50 dark:bg-sky-950/40 text-sky-900 dark:text-sky-100 border border-primary/40 dark:border-sky-800 hover:bg-sky-100/80 dark:hover:bg-sky-950/60',
+    dashedClass: 'border-dashed opacity-65',
+  },
+  'Sea cans': {
+    icon: 'local_shipping',
+    headerClass: 'text-green-800 dark:text-green-300',
+    dotClass: 'bg-green-500',
+    selectedClass: 'bg-green-500 text-brand-black font-bold shadow-xs',
+    unselectedClass:
+      'bg-green-50 dark:bg-green-950/40 text-green-900 dark:text-green-100 border border-green-300 dark:border-green-800 hover:bg-green-100/80 dark:hover:bg-green-950/60',
+    dashedClass: 'border-dashed opacity-65',
+  },
+};
+
 export const PartSearchSection: React.FC<PartSearchSectionProps> = ({
   parts,
   stockpiles = [],
@@ -274,6 +325,11 @@ export const PartSearchSection: React.FC<PartSearchSectionProps> = ({
 
         return (
           <div className="space-y-2.5 pt-1">
+            {/* Plain-language explainer */}
+            <p className="text-xs text-text-sub-light dark:text-text-sub-dark leading-relaxed">
+              Pick a place to see what lives there. Mechanical rooms hold the equipment that feeds a building. Depots hold spare parts.
+            </p>
+
             {/* Location Filter Input Bar */}
             <div className="flex items-center justify-between gap-2">
               <div className="relative flex-1">
@@ -318,42 +374,69 @@ export const PartSearchSection: React.FC<PartSearchSectionProps> = ({
               </button>
             </div>
 
-            {/* Property Chips Container (Collapsed to 2 rows by default unless filtered or expanded) */}
+            {/* Grouped Location Chips */}
             {filteredStockpiles.length === 0 ? (
               <div className="w-full py-3 px-3.5 rounded-xl bg-gray-50 dark:bg-card-dark/60 border border-dashed border-gray-300 dark:border-gray-700 text-xs text-text-sub-light dark:text-text-sub-dark italic">
                 No location matches &apos;{locationQuery}&apos;
               </div>
             ) : (
               <>
-                <div
-                  className={`flex flex-wrap items-center gap-1.5 transition-all ${
-                    !trimmedLocQuery && !isLocationsExpanded
-                      ? 'max-h-[84px] overflow-hidden'
-                      : ''
-                  }`}
-                >
-                  {filteredStockpiles.map(sp => {
-                    const isSelected = selectedStockpileId === String(sp.id);
-                    const abbrLabel = abbreviateStockpileName(sp.name);
+                <div className="space-y-3">
+                  {GROUP_ORDER.map(group => {
+                    const groupItems = filteredStockpiles.filter(sp => getStockpileGroup(sp.name) === group);
+                    if (groupItems.length === 0) return null;
+                    const style = GROUP_STYLES[group];
                     return (
-                      <button
-                        type="button"
-                        key={sp.id}
-                        onClick={() => setSelectedStockpileId(isSelected ? 'all' : String(sp.id))}
-                        title={sp.name}
-                        className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                          isSelected
-                            ? 'bg-amber-500 text-brand-black font-bold shadow-xs'
-                            : 'bg-gray-100 dark:bg-card-dark text-text-sub-light dark:text-text-sub-dark hover:bg-gray-200 dark:hover:bg-neutral-800 border border-gray-200/60 dark:border-gray-800'
-                        }`}
-                      >
-                        {abbrLabel}
-                      </button>
+                      <div key={group} className="space-y-1.5">
+                        <div className={`flex items-center gap-1.5 text-xs font-bold ${style.headerClass}`}>
+                          <span aria-hidden="true" className="material-symbols-outlined text-[15px]">
+                            {style.icon}
+                          </span>
+                          <span>{group}</span>
+                          <span className="opacity-75">({groupItems.length})</span>
+                        </div>
+                        <div
+                          className={`flex flex-wrap items-center gap-1.5 transition-all ${
+                            !trimmedLocQuery && !isLocationsExpanded
+                              ? 'max-h-[44px] overflow-hidden'
+                              : ''
+                          }`}
+                        >
+                          {groupItems.map(sp => {
+                            const isSelected = selectedStockpileId === String(sp.id);
+                            const abbrLabel = abbreviateStockpileName(sp.name);
+                            const partsCount = Number(sp.distinct_parts_count ?? 0);
+                            const unitsCount = Number(sp.total_units_count ?? 0);
+                            const isEmpty = partsCount === 0 && unitsCount === 0;
+                            const shouldDash = isEmpty && group !== 'Mechanical rooms';
+                            return (
+                              <button
+                                type="button"
+                                key={sp.id}
+                                onClick={() => setSelectedStockpileId(isSelected ? 'all' : String(sp.id))}
+                                title={sp.name}
+                                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                                  isSelected
+                                    ? style.selectedClass
+                                    : `${style.unselectedClass} ${shouldDash ? style.dashedClass : ''}`
+                                }`}
+                              >
+                                {!isSelected && (
+                                  <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${style.dotClass}`} />
+                                )}
+                                <span>
+                                  {abbrLabel} · {partsCount} parts{unitsCount > 0 ? ` (${unitsCount})` : ''}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
 
-                {/* Expand / Collapse Affordance (Only shown when not actively filtering and more than 2 rows) */}
+                {/* Expand / Collapse Affordance */}
                 {!trimmedLocQuery && (
                   <button
                     type="button"
@@ -394,11 +477,11 @@ export const PartSearchSection: React.FC<PartSearchSectionProps> = ({
                 <div className="text-xs font-bold text-amber-900 dark:text-amber-200 truncate flex items-center gap-1.5">
                   <span>{activeSp.name}</span>
                   <span className="px-1.5 py-0.2 rounded text-xs bg-amber-500 text-brand-black font-black uppercase">
-                    Location Menu
+                    {getStockpileGroup(activeSp.name)}
                   </span>
                 </div>
                 <p className="text-xs text-amber-800 dark:text-amber-300 truncate mt-0.5">
-                  {activeSp.location} · Tap to see full stock &amp; manage this location
+                  {activeSp.location} · {Number(activeSp.distinct_parts_count ?? 0)} parts · {Number(activeSp.total_units_count ?? 0)} units · Tap to see full stock &amp; manage this location
                 </p>
               </div>
             </div>
