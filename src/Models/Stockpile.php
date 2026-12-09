@@ -23,7 +23,7 @@ class Stockpile
                 LEFT JOIN building b ON sp.building_id = b.id
                 ORDER BY sp.name ASC";
 
-        return Db::fetchAll($sql);
+        return self::attachLastCheckedAt(Db::fetchAll($sql));
     }
 
     public static function findById(int $id): ?array
@@ -35,7 +35,61 @@ class Stockpile
                 WHERE sp.id = ?
                 LIMIT 1";
 
-        return Db::fetchOne($sql, [$id]);
+        $row = Db::fetchOne($sql, [$id]);
+        if ($row === null) {
+            return null;
+        }
+        return self::attachLastCheckedAt([$row])[0];
+    }
+
+    /**
+     * Compute derived last_checked_at (never stored on stockpile row) from:
+     * 1) MAX(part_stockpile.updated_at)
+     * 2) MAX(correction.created_at) for entity_type = 'part_stockpile'
+     * 3) MAX(appliance_movement.movement_date) where stockpile is source or destination
+     */
+    private static function attachLastCheckedAt(array $rows): array
+    {
+        if (empty($rows)) {
+            return $rows;
+        }
+
+        $ids = array_values(array_unique(array_map(static fn(array $r): int => (int) $r['id'], $rows)));
+        $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+        $latestById = array_fill_keys($ids, null);
+
+        $consider = static function (int $sid, mixed $ts) use (&$latestById): void {
+            if ($ts === null || $ts === '') {
+                return;
+            }
+            $s = (string) $ts;
+            if (!isset($latestById[$sid]) || $s > $latestById[$sid]) {
+                $latestById[$sid] = $s;
+            }
+        };
+
+        foreach (Db::fetchAll("SELECT stockpile_id, MAX(updated_at) AS ts FROM part_stockpile WHERE stockpile_id IN ({$placeholders}) GROUP BY stockpile_id", $ids) as $r) {
+            $consider((int) $r['stockpile_id'], $r['ts'] ?? null);
+        }
+
+        foreach (Db::fetchAll("SELECT ps.stockpile_id, MAX(c.created_at) AS ts FROM correction c INNER JOIN part_stockpile ps ON ps.id = c.entity_id WHERE c.entity_type = 'part_stockpile' AND ps.stockpile_id IN ({$placeholders}) GROUP BY ps.stockpile_id", $ids) as $r) {
+            $consider((int) $r['stockpile_id'], $r['ts'] ?? null);
+        }
+
+        foreach (Db::fetchAll("SELECT from_stockpile_id AS sid, MAX(movement_date) AS ts FROM appliance_movement WHERE from_stockpile_id IN ({$placeholders}) GROUP BY from_stockpile_id", $ids) as $r) {
+            $consider((int) $r['sid'], $r['ts'] ?? null);
+        }
+
+        foreach (Db::fetchAll("SELECT to_stockpile_id AS sid, MAX(movement_date) AS ts FROM appliance_movement WHERE to_stockpile_id IN ({$placeholders}) GROUP BY to_stockpile_id", $ids) as $r) {
+            $consider((int) $r['sid'], $r['ts'] ?? null);
+        }
+
+        foreach ($rows as &$row) {
+            $row['last_checked_at'] = $latestById[(int) $row['id']] ?? null;
+        }
+        unset($row);
+
+        return $rows;
     }
 
     public static function create(array $data): array

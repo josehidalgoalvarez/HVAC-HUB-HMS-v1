@@ -1514,5 +1514,21 @@ check('76. Installed Plant button keeps onOpenProperty handler and installedCoun
   assert.ok(plantBlock.includes('Installed plant — ${resolvedName} · ${installedCount}'), 'Missing Installed plant count label');
 });
 
+check('77. StockpileInventoryView.tsx imports formatLastChecked and renders Last checked line in detail header', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(src.includes('formatLastChecked'), 'Missing formatLastChecked in StockpileInventoryView.tsx');
+  assert.ok(src.includes('Last checked ${checked.absolute} · ${checked.relative}'), 'Missing Last checked {absolute} · {relative} line');
+});
+
+check('78. StockpileInventoryView.tsx renders Not checked yet when last_checked_at is null', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(src.includes('Not checked yet'), 'Missing Not checked yet fallback');
+});
+
+check('79. StockpileInventoryView.tsx renders Stale in amber when over 90 days since last check', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(src.includes('checked.isStale') && src.includes('Stale') && src.includes('text-amber-700'), 'Missing amber Stale state');
+});
+
 console.log(`\nStockpileSplit Tests: ${passes} Passed, ${failures} Failed`);
 process.exit(failures > 0 ? 1 : 0);

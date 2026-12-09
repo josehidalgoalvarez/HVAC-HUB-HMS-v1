@@ -17,6 +17,7 @@ import { EmptyState } from '../common/EmptyState';
 import { useData } from '../../hooks/useData';
 import { useFilteredList } from '../../hooks/useFilteredList';
 import { useModalState } from '../../hooks/useModalState';
+import { formatLastChecked } from '../../utils/dateUtils';
 
 interface StockpileInventoryViewProps {
   stockpileId: number | string;
@@ -499,6 +500,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
             <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
               {stockpile?.location || 'Storage Node Inventory'}
             </p>
+            {(() => { const checked = formatLastChecked((stockpile as { last_checked_at?: string | null } | null)?.last_checked_at); return <p className={`text-xs truncate ${checked?.isStale ? 'text-amber-700 dark:text-amber-300 font-semibold' : 'text-gray-500 dark:text-gray-400'}`}>{checked ? (checked.isStale ? `Stale · Last checked ${checked.absolute} · ${checked.relative}` : `Last checked ${checked.absolute} · ${checked.relative}`) : 'Not checked yet'}</p>; })()}
           </div>
         </div>
 

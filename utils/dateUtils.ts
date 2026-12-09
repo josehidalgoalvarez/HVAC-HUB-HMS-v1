@@ -100,3 +100,40 @@ export function formatDate(
   if (!date) return '';
   return date.toLocaleDateString(undefined, options || { month: 'short', day: 'numeric', year: 'numeric' });
 }
+
+export interface LastCheckedInfo {
+  absolute: string;
+  relative: string;
+  daysAgo: number;
+  isStale: boolean;
+}
+
+/**
+ * Format an ISO timestamp into absolute date ("Dec 2, 2026") and relative day text
+ * ("Today", "Yesterday", "N days ago"), flagging > 90 days as stale.
+ */
+export function formatLastChecked(dateStr?: string | number | Date | null): LastCheckedInfo | null {
+  const date = parseDate(dateStr);
+  if (!date) return null;
+
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const dateStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const daysAgo = Math.max(0, Math.round((todayStart - dateStart) / (1000 * 60 * 60 * 24)));
+
+  let relative: string;
+  if (daysAgo === 0) {
+    relative = 'Today';
+  } else if (daysAgo === 1) {
+    relative = 'Yesterday';
+  } else {
+    relative = `${daysAgo} days ago`;
+  }
+
+  return {
+    absolute: formatDate(date),
+    relative,
+    daysAgo,
+    isStale: daysAgo > 90,
+  };
+}

@@ -74,13 +74,14 @@ check('6. Plain-language explainer sentence is rendered above the filter input',
   assert.ok(expIdx !== -1 && inputIdx !== -1 && expIdx < inputIdx, 'Explainer sentence must appear above Filter locations input');
 });
 
-check('7. Selected-location banner shows full name, location, counts, and group name', () => {
+check('7. Selected-location banner shows full name, location, counts, group name, and last-checked line', () => {
   const bannerStart = src.indexOf('data-testid="depot-inventory-banner"');
   const bannerEnd = src.indexOf('{/* Parts & Harvest Candidates List */}', bannerStart);
   const banner = src.slice(bannerStart, bannerEnd);
   assert.ok(banner.includes('activeSp.name') && banner.includes('activeSp.location'), 'Banner missing name or location');
   assert.ok(banner.includes('distinct_parts_count') && banner.includes('total_units_count'), 'Banner missing parts/units counts');
   assert.ok(banner.includes('getStockpileGroup(activeSp.name)'), 'Banner missing group name');
+  assert.ok(banner.includes('formatLastChecked') && banner.includes('Not checked yet') && banner.includes('Stale'), 'Banner missing last-checked line');
 });
 
 check('8. Search filters across groups, hides empty groups, collapsed default shows first row per group, Show all expands all groups', () => {

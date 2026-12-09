@@ -1700,6 +1700,55 @@ try {
     ]);
     assertMcp(($res19_6['body']['error']['code'] ?? 0) === -32602, '19.6 list_harvest_candidates rejects non-string q (-32602)', $passes, $failures);
 
+    // 20.x Stockpile last_checked_at (computed, never stored)
+    $pdo->exec("INSERT INTO stockpile (id, name, location, updated_at) VALUES (9991, 'MCP Active Depot', '999 Test Ave', '2020-01-01 00:00:00')");
+    $pdo->exec("INSERT INTO stockpile (id, name, location, updated_at) VALUES (9992, 'MCP Empty Depot', '999 Empty Ave', '2099-01-01 12:00:00')");
+    $pdo->exec("INSERT INTO part (id, part_number, name, quantity_on_hand, reorder_point) VALUES (9995, 'MCP-LC-1', 'Test LC Part', 5, 1)");
+    $pdo->exec("INSERT INTO part_stockpile (id, part_id, stockpile_id, quantity, updated_at) VALUES (9995, 9995, 9991, 5, '2026-12-01 10:00:00')");
+    $pdo->exec("INSERT INTO correction (entity_type, entity_id, field_name, old_value, new_value, created_at) VALUES ('part_stockpile', 9995, 'quantity', '4', '5', '2026-12-05 14:30:00')");
+
+    $res20_1 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2001, 'method' => 'tools/call',
+        'params' => ['name' => 'get_stockpile', 'arguments' => ['id' => 9991]],
+    ]);
+    $d20_1 = json_decode($res20_1['body']['result']['content'][0]['text'] ?? '{}', true);
+    $lc20_1 = $d20_1['stockpile']['last_checked_at'] ?? null;
+    assertMcp(
+        $res20_1['status'] === 200 && $lc20_1 === '2026-12-05 14:30:00',
+        '20.1 get_stockpile returns last_checked_at equal to latest of allocations, corrections, and movements',
+        $passes, $failures
+    );
+
+    $res20_2 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2002, 'method' => 'tools/call',
+        'params' => ['name' => 'get_stockpile', 'arguments' => ['id' => 9992]],
+    ]);
+    $d20_2 = json_decode($res20_2['body']['result']['content'][0]['text'] ?? '{}', true);
+    assertMcp(
+        $res20_2['status'] === 200
+        && array_key_exists('last_checked_at', $d20_2['stockpile'] ?? [])
+        && $d20_2['stockpile']['last_checked_at'] === null,
+        '20.2 get_stockpile returns last_checked_at: null for stockpile with no activity (ignoring stockpile.updated_at)',
+        $passes, $failures
+    );
+
+    $allSps = \App\Models\Stockpile::findAll();
+    $allHaveKey = count($allSps) > 0;
+    $sp9991Ts = null;
+    $sp9992Ts = 'not-null';
+    foreach ($allSps as $spRow) {
+        if (!array_key_exists('last_checked_at', $spRow)) {
+            $allHaveKey = false;
+        }
+        if ((int) $spRow['id'] === 9991) $sp9991Ts = $spRow['last_checked_at'];
+        if ((int) $spRow['id'] === 9992) $sp9992Ts = $spRow['last_checked_at'];
+    }
+    assertMcp(
+        $allHaveKey && $sp9991Ts === '2026-12-05 14:30:00' && $sp9992Ts === null,
+        '20.3 Stockpile::findAll carries last_checked_at on every row without leaking stockpile.updated_at',
+        $passes, $failures
+    );
+
 } finally {
     $pdo->rollBack();
 }

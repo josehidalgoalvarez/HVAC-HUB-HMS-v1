@@ -3,6 +3,7 @@ import type { PartRecord, Stockpile, HarvestCandidate } from '../../types/domain
 import { isVerifiedPart } from '../../utils/modelParts';
 import { filterItems } from '../../hooks/useFilteredList';
 import { EmptyState } from '../common/EmptyState';
+import { formatLastChecked } from '../../utils/dateUtils';
 
 interface PartSearchSectionProps {
   parts: PartRecord[];
@@ -483,6 +484,16 @@ export const PartSearchSection: React.FC<PartSearchSectionProps> = ({
                 <p className="text-xs text-amber-800 dark:text-amber-300 truncate mt-0.5">
                   {activeSp.location} · {Number(activeSp.distinct_parts_count ?? 0)} parts · {Number(activeSp.total_units_count ?? 0)} units · Tap to see full stock &amp; manage this location
                 </p>
+                {(() => {
+                  const checked = formatLastChecked((activeSp as { last_checked_at?: string | null }).last_checked_at);
+                  return (
+                    <p className={`text-xs truncate mt-0.5 ${checked?.isStale ? 'text-amber-700 dark:text-amber-200 font-semibold' : 'text-amber-800/80 dark:text-amber-300/80'}`}>
+                      {checked
+                        ? (checked.isStale ? `Stale · Last checked ${checked.absolute} · ${checked.relative}` : `Last checked ${checked.absolute} · ${checked.relative}`)
+                        : 'Not checked yet'}
+                    </p>
+                  );
+                })()}
               </div>
             </div>
             <div className="flex items-center gap-1 text-xs font-bold text-amber-700 dark:text-amber-300 shrink-0">
