@@ -1475,5 +1475,44 @@ check('72. StockpileInventoryView.tsx keeps transferModal, addPartModal, activeP
   }
 });
 
+check('73. Installed Plant Building Link renders above Inventory Control & Audit card and <PullToRefresh> parts list', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  const plantIdx = src.indexOf('{/* Installed Plant Building Link */}');
+  const auditIdx = src.indexOf('Inventory Control & Audit');
+  const ptrIdx = src.indexOf('<PullToRefresh');
+  assert.ok(plantIdx !== -1 && auditIdx !== -1 && ptrIdx !== -1, 'Missing expected section markers');
+  assert.ok(plantIdx < auditIdx, 'Installed Plant Building Link must render above Inventory Control & Audit card');
+  assert.ok(plantIdx < ptrIdx, 'Installed Plant Building Link must render above <PullToRefresh> parts list');
+});
+
+check('74. Installed Plant button uses warm amber treatment and does not use primary blue classes', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  const plantStart = src.indexOf('{/* Installed Plant Building Link */}');
+  const plantEnd = src.indexOf('})()}', plantStart);
+  const plantBlock = src.slice(plantStart, plantEnd);
+  assert.ok(plantBlock.includes('bg-amber-50'), 'Missing bg-amber-50 on Installed Plant button');
+  assert.ok(plantBlock.includes('border-amber-300'), 'Missing border-amber-300 on Installed Plant button');
+  assert.ok(!plantBlock.includes('bg-primary') && !plantBlock.includes('text-primary'), 'Installed Plant button must not use primary blue classes');
+});
+
+check('75. Installed Plant button renders mechanical-room subline and extends aria-label', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  const plantStart = src.indexOf('{/* Installed Plant Building Link */}');
+  const plantEnd = src.indexOf('})()}', plantStart);
+  const plantBlock = src.slice(plantStart, plantEnd);
+  const subline = 'Installed in the mechanical room — feeds this building';
+  assert.ok(plantBlock.includes(subline), 'Missing mechanical-room subline text');
+  assert.ok(plantBlock.includes('aria-label={`${label}. ${subline}`}') || plantBlock.includes('Installed in the mechanical room'), 'aria-label must include mechanical-room subline text');
+});
+
+check('76. Installed Plant button keeps onOpenProperty handler and installedCount label', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  const plantStart = src.indexOf('{/* Installed Plant Building Link */}');
+  const plantEnd = src.indexOf('})()}', plantStart);
+  const plantBlock = src.slice(plantStart, plantEnd);
+  assert.ok(plantBlock.includes('onOpenProperty?.(String(linkedBuildingId))'), 'Missing onOpenProperty tap handler');
+  assert.ok(plantBlock.includes('Installed plant — ${resolvedName} · ${installedCount}'), 'Missing Installed plant count label');
+});
+
 console.log(`\nStockpileSplit Tests: ${passes} Passed, ${failures} Failed`);
 process.exit(failures > 0 ? 1 : 0);

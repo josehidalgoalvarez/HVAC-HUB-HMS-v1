@@ -561,6 +561,43 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
         </button>
       </div>
 
+      {/* Installed Plant Building Link */}
+      {(() => {
+        const linkedBuildingId = stockpile?.buildingId ?? stockpile?.building_id ?? null;
+        if (linkedBuildingId === null || linkedBuildingId === undefined || String(linkedBuildingId) === '') {
+          return null;
+        }
+        const resolvedName =
+          stockpile?.building_name ||
+          properties.find((p) => String(p.id) === String(linkedBuildingId))?.name ||
+          'View building';
+        const installedCount = appliances.filter(
+          (a) => String(a.propertyId) === String(linkedBuildingId)
+        ).length;
+        const label =
+          resolvedName === 'View building'
+            ? `View building · ${installedCount} ${installedCount === 1 ? 'appliance' : 'appliances'}`
+            : `Installed plant — ${resolvedName} · ${installedCount} ${installedCount === 1 ? 'appliance' : 'appliances'}`;
+        const subline = 'Installed in the mechanical room — feeds this building';
+        return (
+          <button
+            type="button"
+            aria-label={`${label}. ${subline}`}
+            onClick={() => onOpenProperty?.(String(linkedBuildingId))}
+            className="w-full min-h-[44px] flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 shadow-sm hover:border-amber-400 dark:hover:border-amber-700 active:scale-[0.99] transition-all text-left"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span aria-hidden="true" className="material-symbols-outlined text-amber-800 dark:text-amber-200 text-xl shrink-0">apartment</span>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-amber-900 dark:text-amber-100 truncate">{label}</div>
+                <div className="text-xs text-amber-800 dark:text-amber-200 truncate">{subline}</div>
+              </div>
+            </div>
+            <span aria-hidden="true" className="material-symbols-outlined text-amber-700 dark:text-amber-300 text-xl shrink-0">chevron_right</span>
+          </button>
+        );
+      })()}
+
       {/* Counts-Pending & Audit Banner */}
       <div className="p-3.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/60 text-xs flex items-center justify-between gap-3">
         <div className="space-y-0.5 min-w-0">
@@ -871,41 +908,6 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
           </div>
         )}
       </PullToRefresh>
-
-      {/* Installed Plant Building Link */}
-      {(() => {
-        const linkedBuildingId = stockpile?.buildingId ?? stockpile?.building_id ?? null;
-        if (linkedBuildingId === null || linkedBuildingId === undefined || String(linkedBuildingId) === '') {
-          return null;
-        }
-        const resolvedName =
-          stockpile?.building_name ||
-          properties.find((p) => String(p.id) === String(linkedBuildingId))?.name ||
-          'View building';
-        const installedCount = appliances.filter(
-          (a) => String(a.propertyId) === String(linkedBuildingId)
-        ).length;
-        const label =
-          resolvedName === 'View building'
-            ? `View building · ${installedCount} ${installedCount === 1 ? 'appliance' : 'appliances'}`
-            : `Installed plant — ${resolvedName} · ${installedCount} ${installedCount === 1 ? 'appliance' : 'appliances'}`;
-        return (
-          <button
-            type="button"
-            aria-label={label}
-            onClick={() => onOpenProperty?.(String(linkedBuildingId))}
-            className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-sm hover:border-primary/40 active:scale-[0.99] transition-all text-left"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span aria-hidden="true" className="material-symbols-outlined text-primary text-xl shrink-0">apartment</span>
-              <span className="text-sm font-semibold text-brand-black dark:text-white truncate">
-                {label}
-              </span>
-            </div>
-            <span aria-hidden="true" className="material-symbols-outlined text-gray-400 text-xl shrink-0">chevron_right</span>
-          </button>
-        );
-      })()}
 
       <StockpileStoredAppliances
         storedAppliances={storedAppliances}
