@@ -34,6 +34,7 @@ const InsightsView = React.lazy(() => import('./insights/InsightsView').then(m =
 const FieldNotesView = React.lazy(() => import('./sops/FieldNotesView').then(m => ({ default: m.FieldNotesView })));
 const StockpileInventoryView = React.lazy(() => import('./parts/StockpileInventoryView'));
 const BuyListView = React.lazy(() => import('./parts/BuyListView').then(m => ({ default: m.BuyListView })));
+const ResetPasswordView = React.lazy(() => import('./auth/ResetPasswordView').then(m => ({ default: m.ResetPasswordView })));
 
 // Note: Ensure PropertyDetailView is the correct new component. 
 // Since we have a duplicate file issue, we are importing from './properties/PropertyDetailView' explicitly.
@@ -58,6 +59,8 @@ interface RouterProps {
   previousView: ViewType | null;
   toggleDarkMode: () => void;
   isDarkMode: boolean;
+  onBackToSignIn?: () => void;
+  onRequestNewResetLink?: () => void;
 }
 
 export interface PropertiesNavState {
@@ -119,7 +122,9 @@ const Router: React.FC<RouterProps> = ({
   setIsEditMode,
   previousView,
   toggleDarkMode,
-  isDarkMode
+  isDarkMode,
+  onBackToSignIn,
+  onRequestNewResetLink
 }) => {
   const [selectedTicketId, setSelectedTicketId] = React.useState<string | null>(null);
   const [selectedSopId, setSelectedSopId] = React.useState<string>('sop-gas-furnace-service');
@@ -533,6 +538,26 @@ const Router: React.FC<RouterProps> = ({
           }}
         />
       );
+
+      case ViewType.RESET_PASSWORD:
+        return (
+          <ResetPasswordView
+            onBackToSignIn={() => {
+              if (onBackToSignIn) {
+                onBackToSignIn();
+              } else {
+                setActiveView(ViewType.PROPERTIES);
+              }
+            }}
+            onRequestNewLink={() => {
+              if (onRequestNewResetLink) {
+                onRequestNewResetLink();
+              } else {
+                setActiveView(ViewType.PROPERTIES);
+              }
+            }}
+          />
+        );
 
       default:
         return (

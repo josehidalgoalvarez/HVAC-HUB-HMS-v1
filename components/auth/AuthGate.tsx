@@ -10,6 +10,7 @@ export const PUBLIC_VIEWS: ViewType[] = [
   ViewType.APPLIANCE_DETAIL,
   ViewType.PARTS,
   ViewType.STOCKPILE_INVENTORY,
+  ViewType.RESET_PASSWORD,
 ];
 
 export const isPublicView = (view: ViewType): boolean => PUBLIC_VIEWS.includes(view);
@@ -18,6 +19,9 @@ interface AuthGateProps {
   token: string | null;
   onTokenChange: (token: string | null) => void;
   publicView?: boolean;
+  hidePublicBar?: boolean;
+  initialPrompt?: 'login' | 'forgot' | null;
+  onPromptHandled?: () => void;
   children: React.ReactNode;
 }
 
@@ -31,13 +35,41 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   token,
   onTokenChange,
   publicView = false,
+  hidePublicBar = false,
+  initialPrompt = null,
+  onPromptHandled,
   children,
 }) => {
   const [showLogin, setShowLogin] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'forgot'>('login');
+  const [forgotSubmitted, setForgotSubmitted] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!initialPrompt) return;
+    setShowLogin(true);
+    setAuthMode(initialPrompt);
+    setForgotSubmitted(false);
+    setError('');
+    onPromptHandled?.();
+  }, [initialPrompt, onPromptHandled]);
+
+  const submitForgot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      await apiClient.forgotPassword(email.trim());
+      setForgotSubmitted(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to send reset email');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     const onUnauthorized = (e: Event) => {
@@ -82,7 +114,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     return (
       <main className="min-h-screen flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-950">
         <form
-          onSubmit={submit}
+          onSubmit={authMode === 'login' ? submit : submitForgot}
           id="login-form"
           noValidate
           className="w-full max-w-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6"
@@ -92,11 +124,79 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               thermostat
             </span>
             <div>
-              <h1 className="text-xl font-bold text-slate-900 dark:text-white">Sign in</h1>
-              <p className="text-sm text-slate-500 dark:text-slate-400">Technician or management account</p>
+              <h1 className="text-xl font-bold text-slate-900 dark:text-white">
+                {authMode === 'login' ? 'Sign in' : 'Reset password'}
+              </h1>
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                {authMode === 'login'
+                  ? 'Technician or management account'
+                  : 'Enter your email for a reset link'}
+              </p>
             </div>
           </div>
 
+          {authMode === 'forgot' ? (
+            <>
+              <label htmlFor="forgot-email" className="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                Email
+              </label>
+              <div className="relative mb-4">
+                <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" style={{ fontSize: 20 }} aria-hidden="true">mail</span>
+                <input
+                  id="forgot-email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full h-12 pl-10 pr-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-base text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0077b6]"
+                />
+              </div>
+
+              {forgotSubmitted && (
+                <p
+                  id="forgot-confirmation"
+                  className="flex items-start gap-2 mb-4 text-sm font-semibold text-emerald-700 dark:text-emerald-400"
+                >
+                  <span className="material-symbols-outlined" style={{ fontSize: 20 }} aria-hidden="true">check_circle</span>
+                  <span>If an account exists for that email, we sent a reset link. The link works for one hour.</span>
+                </p>
+              )}
+
+              {error && (
+                <p
+                  id="login-error"
+                  role="alert"
+                  className="flex items-start gap-2 mb-4 text-sm font-semibold text-red-700 dark:text-red-400"
+                >
+                  <span className="material-symbols-outlined" style={{ fontSize: 20 }} aria-hidden="true">error</span>
+                  <span>{error}</span>
+                </p>
+              )}
+
+              <button
+                id="forgot-submit"
+                type="submit"
+                disabled={busy || !email.trim()}
+                className="w-full h-12 rounded-lg text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50 mb-3"
+                style={{ backgroundColor: ACCENT }}
+              >
+                {busy ? 'Sending...' : 'Send reset link'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setForgotSubmitted(false);
+                  setError('');
+                }}
+                className="w-full h-11 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                Back to sign in
+              </button>
+            </>
+          ) : (
+            <>
           <label htmlFor="login-email" className="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">
             Email
           </label>
@@ -117,7 +217,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           <label htmlFor="login-password" className="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">
             Password
           </label>
-          <div className="relative mb-4">
+          <div className="relative mb-1.5">
             <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" style={{ fontSize: 20 }} aria-hidden="true">lock</span>
             <input
               id="login-password"
@@ -128,6 +228,21 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               onChange={(e) => setPassword(e.target.value)}
               className="w-full h-12 pl-10 pr-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-base text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0077b6]"
             />
+          </div>
+
+          <div className="flex justify-end mb-4">
+            <button
+              id="forgot-password-link"
+              type="button"
+              onClick={() => {
+                setAuthMode('forgot');
+                setForgotSubmitted(false);
+                setError('');
+              }}
+              className="text-sm font-semibold text-[#0077b6] hover:underline"
+            >
+              Forgot password?
+            </button>
           </div>
 
           {error && (
@@ -151,12 +266,17 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             <span className="material-symbols-outlined" style={{ fontSize: 20 }} aria-hidden="true">login</span>
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
+            </>
+          )}
         </form>
       </main>
     );
   }
 
   if (!token && publicView) {
+    if (hidePublicBar) {
+      return <>{children}</>;
+    }
     return (
       <>
         <div

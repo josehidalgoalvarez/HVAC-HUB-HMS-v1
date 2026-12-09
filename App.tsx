@@ -15,6 +15,7 @@ const VIEW_PARAM_MAP: Record<string, ViewType> = {
   parts: ViewType.PARTS,
   stockpile: ViewType.STOCKPILE_INVENTORY,
   properties: ViewType.PROPERTIES,
+  'reset-password': ViewType.RESET_PASSWORD,
 };
 
 const getInitialView = (): ViewType => {
@@ -99,6 +100,9 @@ const AppContent: React.FC = () => {
         } else {
           url.searchParams.delete('id');
         }
+      } else if (activeView === ViewType.RESET_PASSWORD) {
+        url.searchParams.set('view', 'reset-password');
+        url.searchParams.delete('id');
       } else {
         url.searchParams.set('view', String(activeView).toLowerCase());
         url.searchParams.delete('id');
@@ -145,10 +149,26 @@ const AppContent: React.FC = () => {
   };
 
   const readOnly = token === null;
+  const [authPrompt, setAuthPrompt] = useState<'login' | 'forgot' | null>(null);
+
+  const handleReturnToAuth = (mode: 'login' | 'forgot') => {
+    try {
+      window.history.replaceState(null, '', window.location.pathname);
+    } catch {}
+    setActiveView(ViewType.PROPERTIES);
+    setAuthPrompt(mode);
+  };
 
   return (
     <div className={`min-h-screen transition-colors duration-300 ${isDarkMode ? 'dark' : ''}`}>
-      <AuthGate token={token} onTokenChange={setToken} publicView={isPublicView(activeView)}>
+      <AuthGate
+        token={token}
+        onTokenChange={setToken}
+        publicView={isPublicView(activeView)}
+        hidePublicBar={activeView === ViewType.RESET_PASSWORD}
+        initialPrompt={authPrompt}
+        onPromptHandled={() => setAuthPrompt(null)}
+      >
         <LayoutWrapper
           activeView={activeView}
           onNavigate={(view) => {
@@ -172,6 +192,8 @@ const AppContent: React.FC = () => {
               previousView={previousView}
               toggleDarkMode={toggleDarkMode}
               isDarkMode={isDarkMode}
+              onBackToSignIn={() => handleReturnToAuth('login')}
+              onRequestNewResetLink={() => handleReturnToAuth('forgot')}
             />
           </ErrorBoundary>
         </LayoutWrapper>

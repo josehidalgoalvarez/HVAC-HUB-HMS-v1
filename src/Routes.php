@@ -52,6 +52,133 @@ class Routes
         $app->get('/api/public/stockpiles/{id}/count-history', [PublicInventoryController::class, 'stockpileCountHistory']);
         $app->get('/api/public/suppliers', [PublicInventoryController::class, 'suppliers']);
 
+        // Public password-reset endpoints (no auth required)
+        $app->post('/api/forgot-password', function (Request $request, Response $response): Response {
+            $genericMessage = 'If an account exists for that email, we sent a reset link. The link works for one hour.';
+            $body = $request->getParsedBody();
+            $email = trim((string) ($body['email'] ?? ''));
+
+            if ($email === '') {
+                return Auth::jsonSuccess(['message' => $genericMessage], 200);
+            }
+
+            try {
+                $user = Db::fetchOne(
+                    'SELECT id, email FROM users WHERE email = ? AND is_active = 1 LIMIT 1',
+                    [$email]
+                );
+
+                if ($user !== null) {
+                    $userId = (int) $user['id'];
+                    $oneHourAgo = gmdate('Y-m-d H:i:s', time() - 3600);
+                    $recent = Db::fetchOne(
+                        'SELECT COUNT(*) AS c FROM password_resets WHERE user_id = ? AND created_at >= ?',
+                        [$userId, $oneHourAgo]
+                    );
+
+                    if (((int) ($recent['c'] ?? 0)) < 5) {
+                        $token = bin2hex(random_bytes(32));
+                        $tokenHash = hash('sha256', $token);
+                        $now = gmdate('Y-m-d H:i:s');
+                        $expiresAt = gmdate('Y-m-d H:i:s', time() + 3600);
+
+                        Db::execute(
+                            'INSERT INTO password_resets (user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?)',
+                            [$userId, $tokenHash, $expiresAt, $now]
+                        );
+
+                        $appUrl = rtrim((string) Config::get('app_url', 'https://mediumturquoise-gazelle-912925.hostingersite.com/'), '/');
+                        $link = $appUrl . '/?view=reset-password&token=' . $token;
+                        $plainBody = "A password reset was requested for the HVACHome app.\n\n"
+                            . "Use this link to choose a new password:\n"
+                            . "{$link}\n\n"
+                            . "This link works for one hour and can be used once. If you did not request a password reset, you can ignore this email.\n";
+
+                        $sent = Mailer::send((string) $user['email'], 'Reset your HVACHome password', $plainBody);
+                        if (!$sent) {
+                            error_log('Forgot-password email not sent: SMTP unavailable or unconfigured.');
+                        }
+                    }
+                }
+            } catch (Throwable) {
+                error_log('Forgot-password processing failed.');
+            }
+
+            return Auth::jsonSuccess(['message' => $genericMessage], 200);
+        });
+
+        $app->get('/api/reset-password/validate', function (Request $request, Response $response): Response {
+            $params = $request->getQueryParams();
+            $token = trim((string) ($params['token'] ?? ''));
+            $isValid = false;
+
+            if ($token !== '') {
+                try {
+                    $tokenHash = hash('sha256', $token);
+                    $row = Db::fetchOne(
+                        'SELECT id, expires_at, used_at FROM password_resets WHERE token_hash = ? ORDER BY id DESC LIMIT 1',
+                        [$tokenHash]
+                    );
+                    if ($row !== null && $row['used_at'] === null) {
+                        $expiresTs = strtotime((string) $row['expires_at'] . ' UTC');
+                        if ($expiresTs !== false && $expiresTs > time()) {
+                            $isValid = true;
+                        }
+                    }
+                } catch (Throwable) {
+                    $isValid = false;
+                }
+            }
+
+            return Auth::jsonSuccess(['valid' => $isValid], 200);
+        });
+
+        $app->post('/api/reset-password', function (Request $request, Response $response): Response {
+            $body = $request->getParsedBody();
+            $token = trim((string) ($body['token'] ?? ''));
+            $password = (string) ($body['password'] ?? '');
+            $passwordConfirm = (string) ($body['password_confirm'] ?? '');
+
+            if ($password !== $passwordConfirm) {
+                return Auth::jsonError('validation_error', 'Passwords do not match.', 400);
+            }
+            if (strlen($password) < 8) {
+                return Auth::jsonError('validation_error', 'Password must be at least 8 characters.', 400);
+            }
+            if ($token === '') {
+                return Auth::jsonError('invalid_token', 'This link is no longer valid.', 400);
+            }
+
+            try {
+                $tokenHash = hash('sha256', $token);
+                $row = Db::fetchOne(
+                    'SELECT id, user_id, expires_at, used_at FROM password_resets WHERE token_hash = ? ORDER BY id DESC LIMIT 1',
+                    [$tokenHash]
+                );
+
+                $expiresTs = $row !== null ? strtotime((string) $row['expires_at'] . ' UTC') : false;
+                if ($row === null || $row['used_at'] !== null || $expiresTs === false || $expiresTs <= time()) {
+                    return Auth::jsonError('invalid_token', 'This link is no longer valid.', 400);
+                }
+
+                $pdo = Db::get();
+                $pdo->beginTransaction();
+                $newHash = password_hash($password, PASSWORD_DEFAULT);
+                $now = gmdate('Y-m-d H:i:s');
+
+                Db::execute('UPDATE users SET password_hash = ?, api_token = NULL WHERE id = ?', [$newHash, (int) $row['user_id']]);
+                Db::execute('UPDATE password_resets SET used_at = ? WHERE id = ?', [$now, (int) $row['id']]);
+                $pdo->commit();
+
+                return Auth::jsonSuccess(['message' => 'Your password has been updated. You can now sign in.'], 200);
+            } catch (Throwable) {
+                if (isset($pdo) && $pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                return Auth::jsonError('server_error', 'Could not update password.', 500);
+            }
+        });
+
         // Public API login. Passwords are always verified. Dev bootstrap accounts exist only outside production
         // and only with DEV_BOOTSTRAP_PASSWORD set in the environment.
         $app->post('/api/login', function (Request $request, Response $response): Response {

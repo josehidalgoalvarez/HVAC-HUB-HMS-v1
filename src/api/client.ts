@@ -307,6 +307,37 @@ export class ApiClient {
   }
 
   /**
+   * Request a password reset email (public endpoint, always returns generic message)
+   */
+  public async forgotPassword(email: string): Promise<{ message: string }> {
+    return this.post<{ message: string }>('/api/forgot-password', { email });
+  }
+
+  /**
+   * Validate a password reset token without revealing user details
+   */
+  public async validateResetToken(token: string): Promise<{ valid: boolean }> {
+    return this.get<{ valid: boolean }>(
+      `/api/reset-password/validate?token=${encodeURIComponent(token)}`
+    );
+  }
+
+  /**
+   * Complete password reset with token and matching new password
+   */
+  public async resetPassword(
+    token: string,
+    password: string,
+    password_confirm: string
+  ): Promise<{ message: string }> {
+    return this.post<{ message: string }>('/api/reset-password', {
+      token,
+      password,
+      password_confirm,
+    });
+  }
+
+  /**
    * Upload photo via multipart POST /api/photos
    */
   public async uploadPhoto(

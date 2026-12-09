@@ -20,5 +20,6 @@ export enum ViewType {
   INSIGHTS = 'insights',
   FIELD_NOTES = 'field_notes',
   STOCKPILE_INVENTORY = 'stockpile_inventory',
-  BUY_LIST = 'buy_list'
+  BUY_LIST = 'buy_list',
+  RESET_PASSWORD = 'reset_password'
 }

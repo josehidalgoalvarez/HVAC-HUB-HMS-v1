@@ -67,6 +67,15 @@ class Config
                 'dir' => self::env('UPLOAD_DIR', dirname(__DIR__) . '/public/uploads'),
                 'max_bytes' => 5 * 1024 * 1024, // 5MB cap
             ],
+            'app_url' => self::env('APP_URL', 'https://mediumturquoise-gazelle-912925.hostingersite.com/'),
+            'smtp' => [
+                'host' => self::env('SMTP_HOST', ''),
+                'port' => (int) self::env('SMTP_PORT', '587'),
+                'user' => self::env('SMTP_USER', ''),
+                'pass' => self::env('SMTP_PASS', ''),
+                'from' => self::env('SMTP_FROM', ''),
+                'encryption' => self::env('SMTP_ENCRYPTION', 'tls'),
+            ],
         ];
     }
 

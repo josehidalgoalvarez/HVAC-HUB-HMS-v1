@@ -688,6 +688,18 @@ class Db
             );
             CREATE INDEX IF NOT EXISTS idx_slow_request_log_created_at ON slow_request_log (created_at);
             CREATE INDEX IF NOT EXISTS idx_slow_request_log_route_created_at ON slow_request_log (route, created_at);
+
+            CREATE TABLE IF NOT EXISTS password_resets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                token_hash TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                used_at TEXT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_password_resets_token_hash ON password_resets (token_hash);
+            CREATE INDEX IF NOT EXISTS idx_password_resets_user_created ON password_resets (user_id, created_at);
         ");
     }
 
