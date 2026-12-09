@@ -8,6 +8,8 @@ use App\Auth;
 use App\Db;
 use App\Models\Equipment;
 use App\Models\Part;
+use App\Models\RunSheet;
+use App\Models\RunSheetBlock;
 use App\Models\Stockpile;
 use App\Models\Ticket;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -441,7 +443,7 @@ class McpController
                         ],
                         'priority' => [
                             'type' => 'string',
-                            'description' => 'Optional priority: low, medium (default), high, critical',
+                            'description' => 'Optional priority: low, medium (default), high, urgent',
                         ],
                         'blocked_reason' => [
                             'type' => 'string',
@@ -457,6 +459,128 @@ class McpController
                         ],
                     ],
                     'required' => ['building_id'],
+                ],
+            ],
+            [
+                'name' => 'list_run_sheets',
+                'description' => 'List day-plan run sheets with block counts and minute rollups.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'run_date' => ['type' => 'string', 'description' => 'Optional YYYY-MM-DD filter'],
+                        'tech_id' => ['type' => 'integer', 'description' => 'Optional technician user id'],
+                        'status' => ['type' => 'string', 'description' => 'Optional status: draft, active, completed'],
+                        'limit' => ['type' => 'integer', 'description' => 'Optional max rows (default 50)'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'get_run_sheet',
+                'description' => 'Fetch a single run sheet by id with ordered blocks and rollup.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'id' => ['type' => 'integer', 'description' => 'Run sheet id'],
+                    ],
+                    'required' => ['id'],
+                ],
+            ],
+            [
+                'name' => 'create_run_sheet',
+                'description' => 'Create a day-plan run sheet for a date (and optional initial blocks). Rejects duplicate run_date.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'run_date' => ['type' => 'string', 'description' => 'Required YYYY-MM-DD'],
+                        'tech_id' => ['type' => 'integer', 'description' => 'Optional tech user id (defaults to caller)'],
+                        'title' => ['type' => 'string', 'description' => 'Optional title (default: Day Plan — {run_date})'],
+                        'status' => ['type' => 'string', 'description' => 'Optional status: draft, active (default), completed'],
+                        'notes' => ['type' => 'string', 'description' => 'Optional sheet notes'],
+                        'blocks' => ['type' => 'array', 'description' => 'Optional array of block payloads created in sequence'],
+                    ],
+                    'required' => ['run_date'],
+                ],
+            ],
+            [
+                'name' => 'add_run_sheet_block',
+                'description' => 'Add a work block to an existing run sheet.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'run_sheet_id' => ['type' => 'integer', 'description' => 'Required existing run sheet id'],
+                        'title' => ['type' => 'string', 'description' => 'Required non-empty block title'],
+                        'ticket_id' => ['type' => 'integer', 'description' => 'Optional existing ticket id'],
+                        'building_id' => ['type' => 'integer', 'description' => 'Optional existing building id'],
+                        'unit_id' => ['type' => 'integer', 'description' => 'Optional existing unit id (must belong to building_id if both given)'],
+                        'start_time' => ['type' => 'string', 'description' => 'Optional HH:MM'],
+                        'end_time' => ['type' => 'string', 'description' => 'Optional HH:MM'],
+                        'estimated_minutes' => ['type' => 'integer', 'description' => 'Optional estimated minutes (default 45)'],
+                        'sort_order' => ['type' => 'integer', 'description' => 'Optional sort order (auto-assigned when omitted)'],
+                        'notes' => ['type' => 'string', 'description' => 'Optional block notes'],
+                        'required_tools' => ['description' => 'Optional string or array of tools'],
+                        'required_parts' => ['description' => 'Optional string or array of parts'],
+                    ],
+                    'required' => ['run_sheet_id', 'title'],
+                ],
+            ],
+            [
+                'name' => 'update_run_sheet_block',
+                'description' => 'Update fields or status on an existing run sheet block.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'id' => ['type' => 'integer', 'description' => 'Required existing block id'],
+                        'title' => ['type' => 'string'],
+                        'notes' => ['type' => 'string'],
+                        'sort_order' => ['type' => 'integer'],
+                        'status' => ['type' => 'string', 'description' => 'pending, in_progress, completed, skipped'],
+                        'start_time' => ['type' => 'string', 'description' => 'HH:MM'],
+                        'end_time' => ['type' => 'string', 'description' => 'HH:MM'],
+                        'estimated_minutes' => ['type' => 'integer'],
+                        'actual_minutes' => ['type' => 'integer'],
+                        'required_tools' => ['description' => 'String or array'],
+                        'required_parts' => ['description' => 'String or array'],
+                        'ticket_id' => ['type' => 'integer'],
+                        'building_id' => ['type' => 'integer'],
+                        'unit_id' => ['type' => 'integer'],
+                        'reason' => ['type' => 'string', 'description' => 'Optional audit reason'],
+                    ],
+                    'required' => ['id'],
+                ],
+            ],
+            [
+                'name' => 'move_run_sheet_block',
+                'description' => 'Move a block to another run sheet, appending it at the end.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'block_id' => ['type' => 'integer', 'description' => 'Required existing block id'],
+                        'run_sheet_id' => ['type' => 'integer', 'description' => 'Required target run sheet id'],
+                        'reason' => ['type' => 'string', 'description' => 'Optional audit reason'],
+                    ],
+                    'required' => ['block_id', 'run_sheet_id'],
+                ],
+            ],
+            [
+                'name' => 'update_ticket',
+                'description' => 'Update an existing ticket (status, priority, wo_number, assignment, location, etc.).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'id' => ['type' => 'integer', 'description' => 'Required existing ticket id'],
+                        'status' => ['type' => 'string', 'description' => 'new, verified, in-progress, on-hold, blocked, done, closed, closed-elsewhere, archived, archived-blocked'],
+                        'priority' => ['type' => 'string', 'description' => 'low, medium, high, urgent'],
+                        'wo_number' => ['type' => 'string'],
+                        'title' => ['type' => 'string'],
+                        'description' => ['type' => 'string'],
+                        'assigned_tech_id' => ['type' => 'integer'],
+                        'building_id' => ['type' => 'integer'],
+                        'unit_id' => ['type' => 'integer'],
+                        'parent_ticket_id' => ['type' => 'integer'],
+                        'blocked_reason' => ['type' => 'string'],
+                        'reason' => ['type' => 'string', 'description' => 'Required when moving to a terminal status'],
+                    ],
+                    'required' => ['id'],
                 ],
             ],
         ];
@@ -514,6 +638,27 @@ class McpController
 
             case 'create_ticket':
                 return $this->toolCreateTicket($id, $arguments, $request);
+
+            case 'list_run_sheets':
+                return $this->toolListRunSheets($id, $arguments);
+
+            case 'get_run_sheet':
+                return $this->toolGetRunSheet($id, $arguments);
+
+            case 'create_run_sheet':
+                return $this->toolCreateRunSheet($id, $arguments, $request);
+
+            case 'add_run_sheet_block':
+                return $this->toolAddRunSheetBlock($id, $arguments, $request);
+
+            case 'update_run_sheet_block':
+                return $this->toolUpdateRunSheetBlock($id, $arguments, $request);
+
+            case 'move_run_sheet_block':
+                return $this->toolMoveRunSheetBlock($id, $arguments, $request);
+
+            case 'update_ticket':
+                return $this->toolUpdateTicket($id, $arguments, $request);
 
             default:
                 return $this->jsonRpcError($id, -32602, "Unknown tool: {$name}");
@@ -1373,7 +1518,7 @@ class McpController
         }
 
         // 10. priority
-        $allowedPriorities = ['low', 'medium', 'high', 'critical'];
+        $allowedPriorities = ['low', 'medium', 'high', 'urgent'];
         $priority = isset($args['priority']) && trim((string) $args['priority']) !== '' ? trim((string) $args['priority']) : 'medium';
         if (!in_array($priority, $allowedPriorities, true)) {
             return $this->jsonRpcError($id, -32602, "Invalid priority '{$priority}'. Allowed: " . implode(', ', $allowedPriorities));
@@ -1405,6 +1550,419 @@ class McpController
         } catch (\Throwable $e) {
             return $this->jsonRpcError($id, -32603, 'Failed to create ticket: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Tool 15: list_run_sheets
+     */
+    private function toolListRunSheets(mixed $id, array $args): Response
+    {
+        $filters = [];
+        if (isset($args['run_date']) && trim((string) $args['run_date']) !== '') {
+            $runDate = trim((string) $args['run_date']);
+            if (!$this->isValidDateYmd($runDate)) {
+                return $this->jsonRpcError($id, -32602, "Invalid run_date '{$runDate}'. Expected YYYY-MM-DD");
+            }
+            $filters['run_date'] = $runDate;
+        }
+        if (isset($args['tech_id']) && $args['tech_id'] !== '') {
+            $filters['tech_id'] = (int) $args['tech_id'];
+        }
+        if (isset($args['status']) && trim((string) $args['status']) !== '') {
+            $status = trim((string) $args['status']);
+            $allowed = ['draft', 'active', 'completed'];
+            if (!in_array($status, $allowed, true)) {
+                return $this->jsonRpcError($id, -32602, "Invalid status '{$status}'. Allowed: " . implode(', ', $allowed));
+            }
+            $filters['status'] = $status;
+        }
+
+        $limit = isset($args['limit']) ? (int) $args['limit'] : 50;
+        if ($limit < 1 || $limit > 200) {
+            return $this->jsonRpcError($id, -32602, 'limit must be between 1 and 200');
+        }
+
+        $sheets = RunSheet::findAll($filters);
+        if (count($sheets) > $limit) {
+            $sheets = array_slice($sheets, 0, $limit);
+        }
+
+        return $this->jsonRpcToolContent($id, $sheets);
+    }
+
+    /**
+     * Tool 16: get_run_sheet
+     */
+    private function toolGetRunSheet(mixed $id, array $args): Response
+    {
+        if (empty($args['id'])) {
+            return $this->jsonRpcError($id, -32602, 'Missing required argument: id');
+        }
+
+        $sheetId = (int) $args['id'];
+        $sheet = RunSheet::findById($sheetId);
+        if ($sheet === null) {
+            return $this->jsonRpcError($id, -32602, "Run sheet #{$sheetId} not found");
+        }
+
+        return $this->jsonRpcToolContent($id, $sheet);
+    }
+
+    /**
+     * Tool 17: create_run_sheet
+     */
+    private function toolCreateRunSheet(mixed $id, array $args, Request $request): Response
+    {
+        $runDate = isset($args['run_date']) ? trim((string) $args['run_date']) : '';
+        if ($runDate === '' || !$this->isValidDateYmd($runDate)) {
+            return $this->jsonRpcError($id, -32602, 'run_date is required in YYYY-MM-DD format');
+        }
+
+        $existing = RunSheet::findAll(['run_date' => $runDate]);
+        if (!empty($existing)) {
+            $existingId = (int) $existing[0]['id'];
+            return $this->jsonRpcError($id, -32602, "Run sheet #{$existingId} already exists for {$runDate}; use add_run_sheet_block on it instead");
+        }
+
+        $status = isset($args['status']) && trim((string) $args['status']) !== '' ? trim((string) $args['status']) : 'active';
+        $allowedStatuses = ['draft', 'active', 'completed'];
+        if (!in_array($status, $allowedStatuses, true)) {
+            return $this->jsonRpcError($id, -32602, "Invalid status '{$status}'. Allowed: " . implode(', ', $allowedStatuses));
+        }
+
+        $userId = $request->getAttribute('user_id');
+        $techId = isset($args['tech_id']) && $args['tech_id'] !== '' ? (int) $args['tech_id'] : ($userId ? (int) $userId : null);
+        if ($techId !== null) {
+            $tech = Db::fetchOne('SELECT id FROM users WHERE id = ?', [$techId]);
+            if (!$tech) {
+                return $this->jsonRpcError($id, -32602, "User #{$techId} not found");
+            }
+        }
+
+        $blocks = [];
+        if (isset($args['blocks'])) {
+            if (!is_array($args['blocks'])) {
+                return $this->jsonRpcError($id, -32602, 'blocks must be an array');
+            }
+            foreach ($args['blocks'] as $idx => $b) {
+                if (!is_array($b)) {
+                    return $this->jsonRpcError($id, -32602, "Block at index {$idx} must be an object");
+                }
+                $err = $this->validateRunSheetBlockInput($b, true);
+                if ($err !== null) {
+                    return $this->jsonRpcError($id, -32602, $err);
+                }
+                $blocks[] = $b;
+            }
+        }
+
+        $payload = [
+            'run_date' => $runDate,
+            'status' => $status,
+            'notes' => isset($args['notes']) ? (string) $args['notes'] : null,
+        ];
+        if ($techId !== null) {
+            $payload['tech_id'] = $techId;
+        }
+        if (isset($args['title']) && trim((string) $args['title']) !== '') {
+            $payload['title'] = trim((string) $args['title']);
+        }
+        if (!empty($blocks)) {
+            $payload['blocks'] = $blocks;
+        }
+
+        try {
+            $created = RunSheet::create($payload, $userId ? (int) $userId : null);
+            return $this->jsonRpcToolContent($id, $created);
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to create run sheet: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 18: add_run_sheet_block
+     */
+    private function toolAddRunSheetBlock(mixed $id, array $args, Request $request): Response
+    {
+        if (empty($args['run_sheet_id'])) {
+            return $this->jsonRpcError($id, -32602, 'Missing required argument: run_sheet_id');
+        }
+        $sheetId = (int) $args['run_sheet_id'];
+        if (RunSheet::findById($sheetId) === null) {
+            return $this->jsonRpcError($id, -32602, "Run sheet #{$sheetId} not found");
+        }
+
+        $err = $this->validateRunSheetBlockInput($args, true);
+        if ($err !== null) {
+            return $this->jsonRpcError($id, -32602, $err);
+        }
+
+        $userId = $request->getAttribute('user_id');
+        try {
+            $created = RunSheetBlock::create($sheetId, $args, $userId ? (int) $userId : null);
+            return $this->jsonRpcToolContent($id, $created);
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to add run sheet block: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 19: update_run_sheet_block
+     */
+    private function toolUpdateRunSheetBlock(mixed $id, array $args, Request $request): Response
+    {
+        if (empty($args['id'])) {
+            return $this->jsonRpcError($id, -32602, 'Missing required argument: id');
+        }
+        $blockId = (int) $args['id'];
+        $existing = RunSheetBlock::findById($blockId);
+        if ($existing === null) {
+            return $this->jsonRpcError($id, -32602, "Run sheet block #{$blockId} not found");
+        }
+
+        $err = $this->validateRunSheetBlockInput($args, false);
+        if ($err !== null) {
+            return $this->jsonRpcError($id, -32602, $err);
+        }
+
+        $reason = isset($args['reason']) && trim((string) $args['reason']) !== '' ? trim((string) $args['reason']) : null;
+        $userId = $request->getAttribute('user_id');
+
+        try {
+            $updated = RunSheetBlock::update($blockId, $args, $userId ? (int) $userId : null, $reason);
+            return $this->jsonRpcToolContent($id, $updated);
+        } catch (\RuntimeException $e) {
+            return $this->jsonRpcError($id, -32602, $e->getMessage());
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to update run sheet block: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 20: move_run_sheet_block
+     */
+    private function toolMoveRunSheetBlock(mixed $id, array $args, Request $request): Response
+    {
+        if (empty($args['block_id'])) {
+            return $this->jsonRpcError($id, -32602, 'Missing required argument: block_id');
+        }
+        if (empty($args['run_sheet_id'])) {
+            return $this->jsonRpcError($id, -32602, 'Missing required argument: run_sheet_id');
+        }
+
+        $blockId = (int) $args['block_id'];
+        $targetSheetId = (int) $args['run_sheet_id'];
+
+        $existing = RunSheetBlock::findById($blockId);
+        if ($existing === null) {
+            return $this->jsonRpcError($id, -32602, "Run sheet block #{$blockId} not found");
+        }
+
+        if (RunSheet::findById($targetSheetId) === null) {
+            return $this->jsonRpcError($id, -32602, "Run sheet #{$targetSheetId} not found");
+        }
+
+        if ((int) $existing['run_sheet_id'] === $targetSheetId) {
+            return $this->jsonRpcError($id, -32602, "Block #{$blockId} is already on run sheet #{$targetSheetId}");
+        }
+
+        $maxRow = Db::fetchOne('SELECT COALESCE(MAX(sort_order), 0) AS max_order FROM run_sheet_block WHERE run_sheet_id = ?', [$targetSheetId]);
+        $nextOrder = ((int) ($maxRow['max_order'] ?? 0)) + 1;
+
+        $reason = isset($args['reason']) && trim((string) $args['reason']) !== '' ? trim((string) $args['reason']) : null;
+        $userId = $request->getAttribute('user_id');
+
+        try {
+            $updated = RunSheetBlock::update(
+                $blockId,
+                ['run_sheet_id' => $targetSheetId, 'sort_order' => $nextOrder],
+                $userId ? (int) $userId : null,
+                $reason
+            );
+            return $this->jsonRpcToolContent($id, $updated);
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to move run sheet block: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 21: update_ticket
+     */
+    private function toolUpdateTicket(mixed $id, array $args, Request $request): Response
+    {
+        if (empty($args['id'])) {
+            return $this->jsonRpcError($id, -32602, 'Missing required argument: id');
+        }
+        $ticketId = (int) $args['id'];
+        $existing = Ticket::findById($ticketId);
+        if ($existing === null) {
+            return $this->jsonRpcError($id, -32602, "Ticket #{$ticketId} not found");
+        }
+
+        $allowedStatuses = ['new', 'verified', 'in-progress', 'on-hold', 'blocked', 'done', 'closed', 'closed-elsewhere', 'archived', 'archived-blocked'];
+        $terminalStatuses = ['done', 'closed', 'closed-elsewhere', 'archived', 'archived-blocked'];
+        $allowedPriorities = ['low', 'medium', 'high', 'urgent'];
+
+        $reason = isset($args['reason']) ? trim((string) $args['reason']) : '';
+
+        if (array_key_exists('status', $args)) {
+            $status = trim((string) $args['status']);
+            if (!in_array($status, $allowedStatuses, true)) {
+                return $this->jsonRpcError($id, -32602, "Invalid status '{$status}'. Allowed: " . implode(', ', $allowedStatuses));
+            }
+            if ($status === 'blocked') {
+                $br = array_key_exists('blocked_reason', $args)
+                    ? trim((string) $args['blocked_reason'])
+                    : trim((string) ($existing['blocked_reason'] ?? $existing['blocker_reason'] ?? ''));
+                if ($br === '') {
+                    return $this->jsonRpcError($id, -32602, "A non-empty blocked_reason is required when setting status to 'blocked'");
+                }
+            }
+            if (in_array($status, $terminalStatuses, true) && $reason === '') {
+                return $this->jsonRpcError($id, -32602, "A non-empty reason is required when moving ticket to terminal status '{$status}'");
+            }
+        }
+
+        if (array_key_exists('priority', $args)) {
+            $priority = trim((string) $args['priority']);
+            if (!in_array($priority, $allowedPriorities, true)) {
+                return $this->jsonRpcError($id, -32602, "Invalid priority '{$priority}'. Allowed: " . implode(', ', $allowedPriorities));
+            }
+        }
+
+        if (array_key_exists('wo_number', $args)) {
+            $wo = trim((string) $args['wo_number']);
+            if ($wo !== '') {
+                $dup = Db::fetchOne('SELECT id FROM ticket WHERE wo_number = ? AND id != ?', [$wo, $ticketId]);
+                if ($dup) {
+                    return $this->jsonRpcError($id, -32602, "WO {$wo} already has ticket #{$dup['id']}");
+                }
+            }
+        }
+
+        if (array_key_exists('assigned_tech_id', $args) && $args['assigned_tech_id'] !== null && $args['assigned_tech_id'] !== '') {
+            $techId = (int) $args['assigned_tech_id'];
+            if (!Db::fetchOne('SELECT id FROM users WHERE id = ?', [$techId])) {
+                return $this->jsonRpcError($id, -32602, "User #{$techId} not found");
+            }
+        }
+
+        $buildingId = null;
+        if (array_key_exists('building_id', $args) && $args['building_id'] !== null && $args['building_id'] !== '') {
+            $buildingId = (int) $args['building_id'];
+            if (!Db::fetchOne('SELECT id FROM building WHERE id = ?', [$buildingId])) {
+                return $this->jsonRpcError($id, -32602, "Building #{$buildingId} not found");
+            }
+        }
+
+        if (array_key_exists('unit_id', $args) && $args['unit_id'] !== null && $args['unit_id'] !== '') {
+            $unitId = (int) $args['unit_id'];
+            $unit = Db::fetchOne('SELECT id, building_id FROM unit WHERE id = ?', [$unitId]);
+            if (!$unit) {
+                return $this->jsonRpcError($id, -32602, "Unit #{$unitId} not found");
+            }
+            $effectiveBuildingId = $buildingId ?? (isset($existing['building_id']) ? (int) $existing['building_id'] : null);
+            if ($buildingId !== null && (int) $unit['building_id'] !== $buildingId) {
+                return $this->jsonRpcError($id, -32602, "Unit #{$unitId} does not belong to building #{$buildingId}");
+            }
+            if ($buildingId === null && $effectiveBuildingId !== null && (int) $unit['building_id'] !== $effectiveBuildingId) {
+                return $this->jsonRpcError($id, -32602, "Unit #{$unitId} does not belong to building #{$effectiveBuildingId}");
+            }
+        }
+
+        if (array_key_exists('parent_ticket_id', $args) && $args['parent_ticket_id'] !== null && $args['parent_ticket_id'] !== '') {
+            $parentId = (int) $args['parent_ticket_id'];
+            if ($parentId === $ticketId) {
+                return $this->jsonRpcError($id, -32602, 'Ticket cannot be its own parent');
+            }
+            if (!Db::fetchOne('SELECT id FROM ticket WHERE id = ?', [$parentId])) {
+                return $this->jsonRpcError($id, -32602, "Parent ticket #{$parentId} not found");
+            }
+        }
+
+        $userId = $request->getAttribute('user_id');
+        try {
+            $updated = Ticket::update($ticketId, $args, $userId ? (int) $userId : null, $reason !== '' ? $reason : null);
+            return $this->jsonRpcToolContent($id, $updated);
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            return $this->jsonRpcError($id, -32602, $e->getMessage());
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to update ticket: ' . $e->getMessage());
+        }
+    }
+
+    private function isValidDateYmd(string $date): bool
+    {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+            return false;
+        }
+        [$y, $m, $d] = array_map('intval', explode('-', $date));
+        return checkdate($m, $d, $y);
+    }
+
+    private function isValidTimeHm(string $time): bool
+    {
+        if (!preg_match('/^\d{2}:\d{2}$/', $time)) {
+            return false;
+        }
+        [$h, $m] = array_map('intval', explode(':', $time));
+        return $h >= 0 && $h <= 23 && $m >= 0 && $m <= 59;
+    }
+
+    private function validateRunSheetBlockInput(array $args, bool $isCreate): ?string
+    {
+        if ($isCreate) {
+            if (!isset($args['title']) || trim((string) $args['title']) === '') {
+                return 'title is required and must be non-empty';
+            }
+        } elseif (array_key_exists('title', $args) && trim((string) $args['title']) === '') {
+            return 'title must be non-empty';
+        }
+
+        if (array_key_exists('status', $args) && $args['status'] !== null && $args['status'] !== '') {
+            $status = trim((string) $args['status']);
+            $allowed = ['pending', 'in_progress', 'completed', 'skipped'];
+            if (!in_array($status, $allowed, true)) {
+                return "Invalid status '{$status}'. Allowed: " . implode(', ', $allowed);
+            }
+        }
+
+        foreach (['start_time', 'end_time'] as $tf) {
+            if (isset($args[$tf]) && trim((string) $args[$tf]) !== '') {
+                $val = trim((string) $args[$tf]);
+                if (!$this->isValidTimeHm($val)) {
+                    return "Invalid {$tf} '{$val}'. Expected HH:MM";
+                }
+            }
+        }
+
+        if (!empty($args['ticket_id'])) {
+            $tid = (int) $args['ticket_id'];
+            if (!Db::fetchOne('SELECT id FROM ticket WHERE id = ?', [$tid])) {
+                return "Ticket #{$tid} not found";
+            }
+        }
+
+        $buildingId = null;
+        if (!empty($args['building_id'])) {
+            $buildingId = (int) $args['building_id'];
+            if (!Db::fetchOne('SELECT id FROM building WHERE id = ?', [$buildingId])) {
+                return "Building #{$buildingId} not found";
+            }
+        }
+
+        if (!empty($args['unit_id'])) {
+            $unitId = (int) $args['unit_id'];
+            $unit = Db::fetchOne('SELECT id, building_id FROM unit WHERE id = ?', [$unitId]);
+            if (!$unit) {
+                return "Unit #{$unitId} not found";
+            }
+            if ($buildingId !== null && (int) $unit['building_id'] !== $buildingId) {
+                return "Unit #{$unitId} does not belong to building #{$buildingId}";
+            }
+        }
+
+        return null;
     }
 
     private function jsonRpcToolContent(mixed $id, mixed $data): Response

@@ -173,6 +173,7 @@ class RunSheetBlock
         }
 
         $updatableFields = [
+            'run_sheet_id',
             'ticket_id',
             'building_id',
             'unit_id',

@@ -109,7 +109,7 @@ $resList = dispatchJsonRpc($app, $validToken, [
 ]);
 assertMcp($resList['status'] === 200, '3.1 tools/list returns HTTP 200', $passes, $failures);
 $tools = $resList['body']['result']['tools'] ?? [];
-assertMcp(count($tools) === 14, '3.2 tools/list returns exactly 14 tools (got ' . count($tools) . ')', $passes, $failures);
+assertMcp(count($tools) === 21, '3.2 tools/list returns exactly 21 tools (got ' . count($tools) . ')', $passes, $failures);
 
 $expectedToolNames = [
     'list_tickets',
@@ -126,11 +126,18 @@ $expectedToolNames = [
     'log_part_use',
     'add_to_buy_list',
     'create_ticket',
+    'list_run_sheets',
+    'get_run_sheet',
+    'create_run_sheet',
+    'add_run_sheet_block',
+    'update_run_sheet_block',
+    'move_run_sheet_block',
+    'update_ticket',
 ];
 $toolNames = array_column($tools, 'name');
 sort($expectedToolNames);
 sort($toolNames);
-assertMcp($toolNames === $expectedToolNames, '3.3 All 11 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
+assertMcp($toolNames === $expectedToolNames, '3.3 All 21 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
 
 // 6. Tool Call: get_counts matches canonical schema
 $resCounts = dispatchJsonRpc($app, $validToken, [
@@ -1294,6 +1301,238 @@ try {
     assertMcp(
         ($d15_min['total'] ?? 0) === 1 && (int) ($d15_min['requests'][0]['duration_ms'] ?? 0) === 2500,
         '15.6 min_duration_ms filter excludes faster rows',
+        $passes, $failures
+    );
+
+    // 16.x Run sheet tools (far-future dates 2099-01-01 / 2099-01-02 inside transaction)
+
+    // 16.1 create_run_sheet with blocks
+    $res16_1 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1601, 'method' => 'tools/call',
+        'params' => [
+            'name' => 'create_run_sheet',
+            'arguments' => [
+                'run_date' => '2099-01-01',
+                'notes' => 'Test sheet 2099-01-01',
+                'blocks' => [
+                    [
+                        'building_id' => 1,
+                        'title' => 'First test block',
+                        'estimated_minutes' => 30,
+                        'start_time' => '08:30',
+                        'end_time' => '09:00',
+                    ],
+                ],
+            ],
+        ],
+    ]);
+    $d16_1 = json_decode($res16_1['body']['result']['content'][0]['text'] ?? '{}', true);
+    $sheet1Id = (int) ($d16_1['id'] ?? 0);
+    $block1Id = (int) ($d16_1['blocks'][0]['id'] ?? 0);
+    assertMcp(
+        $res16_1['status'] === 200 && $sheet1Id > 0 && ($d16_1['run_date'] ?? '') === '2099-01-01' && count($d16_1['blocks'] ?? []) === 1 && $block1Id > 0,
+        '16.1 create_run_sheet with blocks creates sheet and blocks',
+        $passes, $failures
+    );
+
+    // 16.2 list_run_sheets by run_date
+    $res16_2 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1602, 'method' => 'tools/call',
+        'params' => ['name' => 'list_run_sheets', 'arguments' => ['run_date' => '2099-01-01']],
+    ]);
+    $d16_2 = json_decode($res16_2['body']['result']['content'][0]['text'] ?? '[]', true);
+    assertMcp(
+        $res16_2['status'] === 200 && is_array($d16_2) && count($d16_2) === 1 && (int) ($d16_2[0]['id'] ?? 0) === $sheet1Id,
+        '16.2 list_run_sheets by date returns seeded sheet',
+        $passes, $failures
+    );
+
+    // 16.3 get_run_sheet by id returns blocks + rollup; unknown id -> -32602
+    $res16_3 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1603, 'method' => 'tools/call',
+        'params' => ['name' => 'get_run_sheet', 'arguments' => ['id' => $sheet1Id]],
+    ]);
+    $d16_3 = json_decode($res16_3['body']['result']['content'][0]['text'] ?? '{}', true);
+    $res16_3_bad = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1604, 'method' => 'tools/call',
+        'params' => ['name' => 'get_run_sheet', 'arguments' => ['id' => 999999]],
+    ]);
+    assertMcp(
+        (int) ($d16_3['id'] ?? 0) === $sheet1Id
+        && count($d16_3['blocks'] ?? []) === 1
+        && isset($d16_3['rollup']['total_blocks'])
+        && ($res16_3_bad['body']['error']['code'] ?? 0) === -32602,
+        '16.3 get_run_sheet returns blocks + rollup and unknown id returns -32602',
+        $passes, $failures
+    );
+
+    // 16.4 duplicate run_date rejected and names existing sheet id
+    $res16_4 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1605, 'method' => 'tools/call',
+        'params' => ['name' => 'create_run_sheet', 'arguments' => ['run_date' => '2099-01-01']],
+    ]);
+    $err16_4 = $res16_4['body']['error']['message'] ?? '';
+    assertMcp(
+        ($res16_4['body']['error']['code'] ?? 0) === -32602
+        && str_contains($err16_4, (string) $sheet1Id)
+        && str_contains($err16_4, 'add_run_sheet_block'),
+        '16.4 create_run_sheet duplicate date rejected and names existing sheet id',
+        $passes, $failures
+    );
+
+    // 16.5 add_run_sheet_block with bad unit_id rejected
+    $res16_5 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1606, 'method' => 'tools/call',
+        'params' => ['name' => 'add_run_sheet_block', 'arguments' => ['run_sheet_id' => $sheet1Id, 'title' => 'Bad unit', 'building_id' => 1, 'unit_id' => 999999]],
+    ]);
+    assertMcp(($res16_5['body']['error']['code'] ?? 0) === -32602, '16.5 add_run_sheet_block with bad unit_id rejected (-32602)', $passes, $failures);
+
+    // 16.6 add_run_sheet_block with unit from another building rejected
+    $res16_6 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1607, 'method' => 'tools/call',
+        'params' => ['name' => 'add_run_sheet_block', 'arguments' => ['run_sheet_id' => $sheet1Id, 'title' => 'Cross-building unit', 'building_id' => 1, 'unit_id' => 9991]],
+    ]);
+    assertMcp(($res16_6['body']['error']['code'] ?? 0) === -32602, '16.6 add_run_sheet_block with unit from another building rejected (-32602)', $passes, $failures);
+
+    // 16.7 update_run_sheet_block status to completed
+    $res16_7 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1608, 'method' => 'tools/call',
+        'params' => ['name' => 'update_run_sheet_block', 'arguments' => ['id' => $block1Id, 'status' => 'completed', 'reason' => 'Done in test']],
+    ]);
+    $d16_7 = json_decode($res16_7['body']['result']['content'][0]['text'] ?? '{}', true);
+    assertMcp($res16_7['status'] === 200 && ($d16_7['status'] ?? '') === 'completed', '16.7 update_run_sheet_block updates status to completed', $passes, $failures);
+
+    // 16.8 update_run_sheet_block bad status rejected
+    $res16_8 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1609, 'method' => 'tools/call',
+        'params' => ['name' => 'update_run_sheet_block', 'arguments' => ['id' => $block1Id, 'status' => 'bogus_status']],
+    ]);
+    assertMcp(($res16_8['body']['error']['code'] ?? 0) === -32602, '16.8 update_run_sheet_block with bad status rejected (-32602)', $passes, $failures);
+
+    // 16.9 move_run_sheet_block to another sheet appends at end
+    $res16_9_seed = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1610, 'method' => 'tools/call',
+        'params' => [
+            'name' => 'create_run_sheet',
+            'arguments' => [
+                'run_date' => '2099-01-02',
+                'blocks' => [['building_id' => 1, 'title' => 'Existing target block']],
+            ],
+        ],
+    ]);
+    $d16_9_seed = json_decode($res16_9_seed['body']['result']['content'][0]['text'] ?? '{}', true);
+    $sheet2Id = (int) ($d16_9_seed['id'] ?? 0);
+
+    $res16_9 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1611, 'method' => 'tools/call',
+        'params' => ['name' => 'move_run_sheet_block', 'arguments' => ['block_id' => $block1Id, 'run_sheet_id' => $sheet2Id, 'reason' => 'Rescheduled']],
+    ]);
+    $d16_9 = json_decode($res16_9['body']['result']['content'][0]['text'] ?? '{}', true);
+    assertMcp(
+        $res16_9['status'] === 200 && (int) ($d16_9['run_sheet_id'] ?? 0) === $sheet2Id && (int) ($d16_9['sort_order'] ?? 0) === 2,
+        '16.9 move_run_sheet_block moves block to target sheet and appends sort_order',
+        $passes, $failures
+    );
+
+    // 16.10 move_run_sheet_block to same sheet rejected
+    $res16_10 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1612, 'method' => 'tools/call',
+        'params' => ['name' => 'move_run_sheet_block', 'arguments' => ['block_id' => $block1Id, 'run_sheet_id' => $sheet2Id]],
+    ]);
+    assertMcp(($res16_10['body']['error']['code'] ?? 0) === -32602, '16.10 move_run_sheet_block to same sheet rejected (-32602)', $passes, $failures);
+
+    // 16.11 move_run_sheet_block to missing sheet rejected
+    $res16_11 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1613, 'method' => 'tools/call',
+        'params' => ['name' => 'move_run_sheet_block', 'arguments' => ['block_id' => $block1Id, 'run_sheet_id' => 999999]],
+    ]);
+    assertMcp(($res16_11['body']['error']['code'] ?? 0) === -32602, '16.11 move_run_sheet_block to missing sheet rejected (-32602)', $passes, $failures);
+
+    // 17.x update_ticket + priority fix + child ticket sub-job verification
+    $ticketId17 = (int) ($d12_1['id'] ?? 0);
+
+    // 17.1 update status with reason
+    $res17_1 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1701, 'method' => 'tools/call',
+        'params' => ['name' => 'update_ticket', 'arguments' => ['id' => $ticketId17, 'status' => 'in-progress', 'reason' => 'Started work']],
+    ]);
+    $d17_1 = json_decode($res17_1['body']['result']['content'][0]['text'] ?? '{}', true);
+    assertMcp($res17_1['status'] === 200 && ($d17_1['status'] ?? '') === 'in-progress', '17.1 update_ticket updates status with reason', $passes, $failures);
+
+    // 17.2 terminal status without reason rejected
+    $res17_2 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1702, 'method' => 'tools/call',
+        'params' => ['name' => 'update_ticket', 'arguments' => ['id' => $ticketId17, 'status' => 'done']],
+    ]);
+    assertMcp(($res17_2['body']['error']['code'] ?? 0) === -32602, '17.2 update_ticket terminal status without reason rejected (-32602)', $passes, $failures);
+
+    // 17.3 blocked without blocked_reason rejected
+    $res17_3 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1703, 'method' => 'tools/call',
+        'params' => ['name' => 'update_ticket', 'arguments' => ['id' => $ticketId17, 'status' => 'blocked']],
+    ]);
+    assertMcp(($res17_3['body']['error']['code'] ?? 0) === -32602, '17.3 update_ticket blocked without blocked_reason rejected (-32602)', $passes, $failures);
+
+    // 17.4 priority urgent accepted (update_ticket and create_ticket)
+    $res17_4_upd = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1704, 'method' => 'tools/call',
+        'params' => ['name' => 'update_ticket', 'arguments' => ['id' => $ticketId17, 'priority' => 'urgent']],
+    ]);
+    $d17_4_upd = json_decode($res17_4_upd['body']['result']['content'][0]['text'] ?? '{}', true);
+    $res17_4_crt = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1705, 'method' => 'tools/call',
+        'params' => ['name' => 'create_ticket', 'arguments' => ['title' => 'Urgent test ticket', 'building_id' => 1, 'priority' => 'urgent']],
+    ]);
+    $d17_4_crt = json_decode($res17_4_crt['body']['result']['content'][0]['text'] ?? '{}', true);
+    assertMcp(
+        ($d17_4_upd['priority'] ?? '') === 'urgent' && ($d17_4_crt['priority'] ?? '') === 'urgent',
+        '17.4 priority urgent accepted on update_ticket and create_ticket',
+        $passes, $failures
+    );
+
+    // 17.5 priority critical rejected with allowed list on update_ticket and create_ticket
+    $res17_5_upd = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1706, 'method' => 'tools/call',
+        'params' => ['name' => 'update_ticket', 'arguments' => ['id' => $ticketId17, 'priority' => 'critical']],
+    ]);
+    $res17_5_crt = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1707, 'method' => 'tools/call',
+        'params' => ['name' => 'create_ticket', 'arguments' => ['title' => 'Critical test', 'building_id' => 1, 'priority' => 'critical']],
+    ]);
+    $msg17_5_upd = $res17_5_upd['body']['error']['message'] ?? '';
+    $msg17_5_crt = $res17_5_crt['body']['error']['message'] ?? '';
+    assertMcp(
+        ($res17_5_upd['body']['error']['code'] ?? 0) === -32602
+        && ($res17_5_crt['body']['error']['code'] ?? 0) === -32602
+        && str_contains($msg17_5_upd, 'low, medium, high, urgent')
+        && str_contains($msg17_5_crt, 'low, medium, high, urgent'),
+        '17.5 priority critical rejected with allowed list on update_ticket and create_ticket',
+        $passes, $failures
+    );
+
+    // 17.6 duplicate wo_number rejected
+    $res17_6 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1708, 'method' => 'tools/call',
+        'params' => ['name' => 'update_ticket', 'arguments' => ['id' => $ticketId17, 'wo_number' => 'WO-MCP-1202']],
+    ]);
+    assertMcp(($res17_6['body']['error']['code'] ?? 0) === -32602, '17.6 update_ticket duplicate wo_number rejected (-32602)', $passes, $failures);
+
+    // 17.7 unknown ticket id rejected
+    $res17_7 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1709, 'method' => 'tools/call',
+        'params' => ['name' => 'update_ticket', 'arguments' => ['id' => 999999, 'title' => 'Ghost']],
+    ]);
+    assertMcp(($res17_7['body']['error']['code'] ?? 0) === -32602, '17.7 update_ticket unknown ticket id rejected (-32602)', $passes, $failures);
+
+    // 17.8 child ticket via create_ticket with parent_ticket_id returns parent_ticket_id set
+    $res17_8 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 1710, 'method' => 'tools/call',
+        'params' => ['name' => 'create_ticket', 'arguments' => ['title' => 'MCP Child Sub-job', 'building_id' => 1, 'parent_ticket_id' => $ticketId17]],
+    ]);
+    $d17_8 = json_decode($res17_8['body']['result']['content'][0]['text'] ?? '{}', true);
+    assertMcp(
+        $res17_8['status'] === 200 && (int) ($d17_8['parent_ticket_id'] ?? 0) === $ticketId17,
+        '17.8 create_ticket with parent_ticket_id returns parent_ticket_id set',
         $passes, $failures
     );
 
