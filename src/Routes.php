@@ -314,6 +314,7 @@ class Routes
                 $timeline = \App\Models\TicketTimeline::getForTicket($id);
                 return Auth::jsonSuccess($timeline);
             });
+            $group->get('/tickets/{id}/run-sheets', [RunSheetController::class, 'ticketRunSheets']);
             $group->post('/tickets/{id}/timeline', function (Request $request, Response $response, array $args): Response {
                 $id = (int) ($args['id'] ?? 0);
                 $body = (array) ($request->getParsedBody() ?? []);

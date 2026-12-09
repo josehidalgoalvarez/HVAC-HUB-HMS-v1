@@ -53,6 +53,7 @@ class RunSheet
                        u.name AS tech_name,
                        (SELECT COUNT(*) FROM run_sheet_block b WHERE b.run_sheet_id = r.id) AS blocks_count,
                        (SELECT COUNT(*) FROM run_sheet_block b WHERE b.run_sheet_id = r.id AND b.status = 'completed') AS completed_blocks_count,
+                       (SELECT COUNT(*) FROM run_sheet_block b WHERE b.run_sheet_id = r.id AND b.status = 'skipped') AS skipped_blocks_count,
                        (SELECT SUM(estimated_minutes) FROM run_sheet_block b WHERE b.run_sheet_id = r.id) AS total_estimated_minutes,
                        (SELECT SUM(actual_minutes) FROM run_sheet_block b WHERE b.run_sheet_id = r.id) AS total_actual_minutes
                 FROM run_sheet r

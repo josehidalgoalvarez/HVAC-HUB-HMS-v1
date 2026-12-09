@@ -589,8 +589,8 @@ check('54. TicketDetailView.tsx has zero useEffect(, zero appCache, zero hvachom
   assert.ok(!ticketDetailSrc.includes("window.addEventListener('hvachome:refresh'"), 'Manual hvachome:refresh listener must not be present');
   assert.equal((ticketDetailSrc.match(/\bloadTicketData\b/g) || []).length, 0, 'Expected 0 loadTicketData references');
   assert.ok(
-    /const\s+refreshAll\s*=\s*useCallback\(\s*async\s*\(\)\s*=>\s*\{\s*await\s+Promise\.all\(\[\s*refreshTicket\(\)\s*,\s*refreshCorrections\(\)\s*,\s*refreshTimeline\(\)\s*,\s*refreshVisits\(\)\s*,\s*refreshParts\(\)\s*,?\s*\]\);\s*\}/.test(ticketDetailSrc),
-    'refreshAll must Promise.all all 5 hook refresh functions'
+    /const\s+refreshAll\s*=\s*useCallback\(\s*async\s*\(\)\s*=>\s*\{\s*await\s+Promise\.all\(\[\s*refreshTicket\(\)\s*,\s*refreshCorrections\(\)\s*,\s*refreshTimeline\(\)\s*,\s*refreshVisits\(\)\s*,\s*refreshParts\(\)\s*,?\s*\]\);\s*await\s+refreshRunSheets\(\);\s*\}/.test(ticketDetailSrc),
+    'refreshAll must Promise.all the 5 core hook refresh functions plus refreshRunSheets'
   );
   for (const prop of ['onPruned={refreshAll}', 'onChildCreated={refreshAll}', 'onSaved={refreshAll}']) {
     assert.ok(ticketDetailSrc.includes(prop), `Expected ${prop} wired to refreshAll`);
@@ -716,8 +716,8 @@ check('64. DayPlanView.tsx calls ONE useSWRData<RunSheet | null> hook with runsh
   );
 });
 
-check('65. DayPlanView.tsx defines fetchDayPlan useCallback([currentDate]) and keeps getRunSheets(1), getRunSheet(1), deleteRunSheetBlock(2), deleteRunSheet(1)', () => {
-  assert.equal((dayPlanSrc.match(/apiClient\.getRunSheets\b/g) || []).length, 1, 'Expected 1 apiClient.getRunSheets');
+check('65. DayPlanView.tsx defines fetchDayPlan useCallback([currentDate]) and keeps getRunSheets(2: current-day + Past days), getRunSheet(1), deleteRunSheetBlock(2), deleteRunSheet(1)', () => {
+  assert.equal((dayPlanSrc.match(/apiClient\.getRunSheets\b/g) || []).length, 2, 'Expected 2 apiClient.getRunSheets');
   assert.equal((dayPlanSrc.match(/apiClient\.getRunSheet\b/g) || []).length, 1, 'Expected 1 apiClient.getRunSheet');
   assert.equal((dayPlanSrc.match(/apiClient\.deleteRunSheetBlock\b/g) || []).length, 2, 'Expected 2 apiClient.deleteRunSheetBlock');
   assert.equal((dayPlanSrc.match(/apiClient\.deleteRunSheet\b/g) || []).length, 1, 'Expected 1 apiClient.deleteRunSheet');

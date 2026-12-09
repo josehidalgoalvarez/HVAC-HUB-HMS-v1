@@ -517,6 +517,20 @@ export class ApiClient {
     return this.get<TicketTimelineEvent[]>(`/api/tickets/${ticketId}/timeline`);
   }
 
+  public async getTicketRunSheets(ticketId: string | number): Promise<Array<{
+    run_sheet_id: number;
+    run_date: string | null;
+    sheet_title: string;
+    block_id: number;
+    block_title: string;
+    block_status: string;
+    block_notes: string | null;
+    wo_number: string | null;
+    sort_order: number;
+  }>> {
+    return this.get(`/api/tickets/${ticketId}/run-sheets`);
+  }
+
   public async appendTicketTimeline(
     ticketId: string | number,
     data: { event_type: string; actor?: string; note?: string; metadata?: Record<string, any> }

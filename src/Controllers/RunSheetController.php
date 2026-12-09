@@ -185,4 +185,51 @@ class RunSheetController extends BaseController
             return $this->fail('server_error', 'Failed to delete run sheet: ' . $e->getMessage(), 500);
         }
     }
+
+    /**
+     * GET /api/tickets/{id}/run-sheets
+     * Return all run-sheet block appearances for a ticket, newest first.
+     */
+    public function ticketRunSheets(Request $request, Response $response, array $args): Response
+    {
+        $ticketId = (int) ($args['id'] ?? 0);
+        $ticket = \App\Db::fetchOne('SELECT id, wo_number FROM ticket WHERE id = ?', [$ticketId]);
+        if ($ticket === null) {
+            return $this->fail('not_found', "Ticket #{$ticketId} not found", 404);
+        }
+
+        $sql = 'SELECT r.id AS run_sheet_id, '
+            . 'r.run_date, '
+            . 'r.title AS sheet_title, '
+            . 'b.id AS block_id, '
+            . 'b.title AS block_title, '
+            . 'b.status AS block_status, '
+            . 'b.notes AS block_notes, '
+            . 't.wo_number, '
+            . 'b.sort_order '
+            . 'FROM run_sheet_block b '
+            . 'JOIN run_sheet r ON b.run_sheet_id = r.id '
+            . 'JOIN ticket t ON b.ticket_id = t.id '
+            . 'WHERE b.ticket_id = ? '
+            . 'ORDER BY r.run_date DESC, r.id DESC, b.sort_order ASC, b.id ASC';
+
+        $rows = \App\Db::fetchAll($sql, [$ticketId]);
+        $appearances = array_map(static function (array $row): array {
+            $runDate = $row['run_date'] ?? null;
+            $sheetTitle = !empty($row['sheet_title']) ? (string) $row['sheet_title'] : ('Day Plan - ' . ($runDate ?? ''));
+            return [
+                'run_sheet_id' => (int) $row['run_sheet_id'],
+                'run_date' => $runDate,
+                'sheet_title' => $sheetTitle,
+                'block_id' => (int) $row['block_id'],
+                'block_title' => (string) $row['block_title'],
+                'block_status' => (string) $row['block_status'],
+                'block_notes' => $row['block_notes'] ?? null,
+                'wo_number' => $row['wo_number'] ?? null,
+                'sort_order' => (int) $row['sort_order'],
+            ];
+        }, $rows);
+
+        return $this->respond($appearances);
+    }
 }

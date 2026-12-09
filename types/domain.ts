@@ -476,8 +476,10 @@ export interface RunSheet {
   ticketIds?: string[];
   notes?: string;
   blocks?: RunSheetBlock[];
+  title?: string;
   blocks_count?: number;
   completed_blocks_count?: number;
+  skipped_blocks_count?: number;
   total_estimated_minutes?: number;
   total_actual_minutes?: number;
   rollup?: RunSheetRollup;

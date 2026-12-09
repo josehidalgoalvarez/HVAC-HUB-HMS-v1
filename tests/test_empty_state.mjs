@@ -14,6 +14,8 @@ const watchesViewPath = path.resolve('components/watches/WatchesView.tsx');
 const batchBuilderPath = path.resolve('components/runsheets/BatchBuilderModal.tsx');
 const ticketPartsPath = path.resolve('components/tickets/detail/TicketPartsSection.tsx');
 const propertyLandingPath = path.resolve('components/properties/PropertyLandingView.tsx');
+const ticketDayPlansPath = path.resolve('components/tickets/detail/TicketDayPlansSection.tsx');
+const ticketDetailViewPath = path.resolve('components/tickets/TicketDetailView.tsx');
 
 const CANONICAL_SHELL =
   'text-center py-12 px-4 rounded-2xl border border-dashed border-gray-200 dark:border-gray-800';
@@ -478,6 +480,39 @@ check('39. PropertyLandingView.tsx preserves title, titleClassName text-text-sub
   assert.ok(block.includes('padding="sm"'), 'Missing padding="sm"');
   assert.ok(block.includes('tone="subtle"'), 'Missing tone="subtle"');
   assert.ok(!block.includes('icon='), 'PropertyLandingView.tsx <EmptyState> must not pass icon prop');
+});
+
+check('40. TicketDayPlansSection.tsx exists and exports TicketDayPlansSection', () => {
+  assert.ok(fs.existsSync(ticketDayPlansPath), 'TicketDayPlansSection.tsx does not exist');
+  const src = fs.readFileSync(ticketDayPlansPath, 'utf8');
+  assert.ok(/export\s+(?:const|function)\s+TicketDayPlansSection\b/.test(src), 'Missing TicketDayPlansSection export');
+});
+
+check('41. TicketDayPlansSection.tsx contains empty-state text Not on any day plan yet.', () => {
+  assert.ok(fs.existsSync(ticketDayPlansPath), 'TicketDayPlansSection.tsx does not exist');
+  const src = fs.readFileSync(ticketDayPlansPath, 'utf8');
+  assert.ok(src.includes('Not on any day plan yet.'), 'Missing empty-state copy: Not on any day plan yet.');
+});
+
+check('42. TicketDayPlansSection.tsx renders a StatusBadge per appearance', () => {
+  assert.ok(fs.existsSync(ticketDayPlansPath), 'TicketDayPlansSection.tsx does not exist');
+  const src = fs.readFileSync(ticketDayPlansPath, 'utf8');
+  assert.ok(src.includes('StatusBadge') && src.includes('<StatusBadge'), 'TicketDayPlansSection.tsx must render StatusBadge per appearance');
+});
+
+check('43. TicketDetailView.tsx imports and renders TicketDayPlansSection', () => {
+  const src = fs.readFileSync(ticketDetailViewPath, 'utf8');
+  assert.ok(src.includes('TicketDayPlansSection') && src.includes('<TicketDayPlansSection'), 'TicketDetailView.tsx must import and render <TicketDayPlansSection');
+});
+
+check('44. DayPlanView.tsx renders a Past days section', () => {
+  const src = fs.readFileSync(dayPlanPath, 'utf8');
+  assert.ok(src.includes('Past days'), 'DayPlanView.tsx must render a Past days section');
+});
+
+check('45. DayPlanView.tsx calls getRunSheets() without a date filter for Past days', () => {
+  const src = fs.readFileSync(dayPlanPath, 'utf8');
+  assert.ok(/getRunSheets\(\s*\)/.test(src), 'DayPlanView.tsx must call getRunSheets() without a date filter');
 });
 
 console.log(`\nEmptyState Tests: ${passes} Passed, ${failures} Failed`);

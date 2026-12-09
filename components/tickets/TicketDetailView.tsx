@@ -23,6 +23,7 @@ import { parseDate, formatDateTime, formatTime, formatDate } from '../../utils/d
 import { ExplainableTerm } from '../common/ExplainableTerm';
 import { TicketStatusBadge, TicketPriorityBadge } from './TicketStatusBadges';
 import { TicketTimelineSection } from './detail/TicketTimelineSection';
+import { TicketDayPlansSection, type TicketRunSheetAppearance } from './detail/TicketDayPlansSection';
 import { TicketCorrectionsSection } from './detail/TicketCorrectionsSection';
 import { TicketSopRunsSection } from './detail/TicketSopRunsSection';
 import { TicketPartsSection } from './detail/TicketPartsSection';
@@ -72,6 +73,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
   const fetchTimeline = useCallback(() => apiClient.getTicketTimeline(ticketId).catch(() => []), [ticketId]);
   const fetchVisits = useCallback(() => apiClient.getTicketVisits(ticketId).catch(() => []), [ticketId]);
   const fetchParts = useCallback(() => apiClient.getTicketParts(ticketId).catch(() => []), [ticketId]);
+  const fetchRunSheets = useCallback(() => apiClient.getTicketRunSheets(ticketId).catch(() => []), [ticketId]);
 
   const {
     data: ticket,
@@ -109,6 +111,11 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
     refresh: refreshParts,
   } = useSWRData<TicketPart[]>(`ticket-parts-${ticketId}`, fetchParts);
 
+  const {
+    data: runSheetsData,
+    refresh: refreshRunSheets,
+  } = useSWRData<TicketRunSheetAppearance[]>(`ticket-run-sheets-${ticketId}`, fetchRunSheets);
+
   const corrections = correctionsData ?? [];
   const timeline = timelineData ?? [];
   const visits = visitsData ?? [];
@@ -120,7 +127,8 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
 
   const refreshAll = useCallback(async () => {
     await Promise.all([refreshTicket(), refreshCorrections(), refreshTimeline(), refreshVisits(), refreshParts()]);
-  }, [refreshTicket, refreshCorrections, refreshTimeline, refreshVisits, refreshParts]);
+    await refreshRunSheets();
+  }, [refreshTicket, refreshCorrections, refreshTimeline, refreshVisits, refreshParts, refreshRunSheets]);
 
 
 
@@ -333,6 +341,7 @@ export const TicketDetailView: React.FC<TicketDetailViewProps> = ({
       />
       <TicketSopRunsSection ticketId={ticketId} onRunSop={onRunSop} />
       <TicketTimelineSection events={timeline} />
+      <TicketDayPlansSection appearances={runSheetsData ?? []} />
 
       <TicketSubJobsSection ticket={ticket} onOpenTicket={onOpenTicket} onChildCreated={refreshAll} />
 

@@ -38,6 +38,22 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
   const [isDeletingShell, setIsDeletingShell] = useState(false);
   const [showClearPlanModal, setShowClearPlanModal] = useState(false);
   const [isClearingPlan, setIsClearingPlan] = useState(false);
+  const [pastSheets, setPastSheets] = useState<RunSheet[] | null>(null);
+  const [loadingPastSheets, setLoadingPastSheets] = useState(false);
+  const [pastSheetsError, setPastSheetsError] = useState<string | null>(null);
+
+  const loadPastSheets = async () => {
+    setLoadingPastSheets(true);
+    setPastSheetsError(null);
+    try {
+      const list = await apiClient.getRunSheets();
+      setPastSheets(Array.isArray(list) ? list : []);
+    } catch (err) {
+      setPastSheetsError(err instanceof Error ? err.message : 'Unable to load past day plans.');
+    } finally {
+      setLoadingPastSheets(false);
+    }
+  };
 
   // Date picker ref
   const datePickerInputRef = useRef<HTMLInputElement>(null);
@@ -606,6 +622,77 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
         </div>
       )}
       </PullToRefresh>
+
+      {/* Past Days History */}
+      <section className="px-4 pb-6 pt-2 max-w-2xl mx-auto space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider">
+            Past days
+          </h2>
+          <button
+            type="button"
+            onClick={loadPastSheets}
+            disabled={loadingPastSheets}
+            className="h-9 px-3 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-neutral-800 disabled:opacity-50"
+          >
+            {loadingPastSheets ? 'Loading...' : pastSheets === null ? 'Load past days' : 'Refresh'}
+          </button>
+        </div>
+
+        {pastSheetsError && (
+          <p role="alert" className="text-xs font-semibold text-brand-red">
+            {pastSheetsError}
+          </p>
+        )}
+
+        {pastSheets !== null && (
+          pastSheets.length === 0 ? (
+            <div className="p-4 text-center rounded-2xl border border-dashed border-gray-200 dark:border-gray-800 text-xs text-gray-400">
+              No day plans yet.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {pastSheets.map((sheet) => {
+                const total = sheet.blocks_count ?? 0;
+                const completed = sheet.completed_blocks_count ?? 0;
+                const skipped = sheet.skipped_blocks_count ?? 0;
+                return (
+                  <button
+                    key={sheet.id}
+                    type="button"
+                    onClick={() => {
+                      if (sheet.run_date) {
+                        setCurrentDate(sheet.run_date);
+                        window.scrollTo(0, 0);
+                      }
+                    }}
+                    className="w-full text-left bg-white dark:bg-card-dark rounded-2xl p-3.5 border border-gray-100 dark:border-gray-800 shadow-xs hover:border-primary/40 transition flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-mono font-bold text-primary">
+                          {sheet.run_date}
+                        </span>
+                        <span className="text-sm font-semibold text-brand-black dark:text-white truncate">
+                          {sheet.title || `Day Plan - ${sheet.run_date}`}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 text-xs text-gray-600 dark:text-gray-300">
+                      <span className="font-semibold">
+                        {completed} / {total} completed
+                      </span>
+                      <span className="block text-gray-400">
+                        {skipped} skipped
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )
+        )}
+      </section>
 
       {/* Batch Builder Modal */}
       {isBatchBuilderOpen && (
