@@ -16,6 +16,7 @@ const VIEW_PARAM_MAP: Record<string, ViewType> = {
   stockpile: ViewType.STOCKPILE_INVENTORY,
   properties: ViewType.PROPERTIES,
   'reset-password': ViewType.RESET_PASSWORD,
+  users: ViewType.USERS,
 };
 
 const getInitialView = (): ViewType => {
@@ -149,6 +150,7 @@ const AppContent: React.FC = () => {
   };
 
   const readOnly = token === null;
+  const isManagement = token !== null && apiClient.getUser()?.role === 'management';
   const [authPrompt, setAuthPrompt] = useState<'login' | 'forgot' | null>(null);
 
   const handleReturnToAuth = (mode: 'login' | 'forgot') => {
@@ -171,6 +173,7 @@ const AppContent: React.FC = () => {
       >
         <LayoutWrapper
           activeView={activeView}
+          isManagement={isManagement}
           onNavigate={(view) => {
             setActiveView(view);
             window.scrollTo(0, 0);
@@ -192,6 +195,7 @@ const AppContent: React.FC = () => {
               previousView={previousView}
               toggleDarkMode={toggleDarkMode}
               isDarkMode={isDarkMode}
+              isManagement={isManagement}
               onBackToSignIn={() => handleReturnToAuth('login')}
               onRequestNewResetLink={() => handleReturnToAuth('forgot')}
             />

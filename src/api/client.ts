@@ -337,6 +337,67 @@ export class ApiClient {
     });
   }
 
+  public async getUsers(): Promise<Array<{
+    id: number;
+    name: string;
+    email: string;
+    role: 'tech' | 'management';
+    is_active: number;
+    created_at: string | null;
+  }>> {
+    return this.get('/api/users');
+  }
+
+  public async createUser(payload: {
+    name: string;
+    email: string;
+    role: 'tech' | 'management';
+    password: string;
+  }): Promise<{
+    id: number;
+    name: string;
+    email: string;
+    role: 'tech' | 'management';
+    is_active: number;
+    created_at: string | null;
+  }> {
+    return this.post('/api/users', payload);
+  }
+
+  public async updateUser(
+    id: number,
+    payload: { role?: 'tech' | 'management'; is_active?: number | boolean }
+  ): Promise<{
+    id: number;
+    name: string;
+    email: string;
+    role: 'tech' | 'management';
+    is_active: number;
+    created_at: string | null;
+  }> {
+    return this.patch(`/api/users/${id}`, payload);
+  }
+
+  public async getUserActivity(id: number): Promise<{
+    tickets_created: Array<{ id: number; title: string; status: string; building: string | null; unit: string | null }>;
+    tickets_assigned: Array<{ id: number; title: string; status: string; building: string | null; unit: string | null }>;
+    corrections: Array<{ entity: string; field: string; old_value: string | null; new_value: string | null; reason: string | null; created_at: string | null }>;
+    run_sheets: Array<{ id: number; date: string | null; status: string }>;
+  }> {
+    return this.get(`/api/users/${id}/activity`);
+  }
+
+  public async assignTicket(
+    ticketId: number,
+    assignedTechId: number,
+    reason: string
+  ): Promise<{ id: number; assigned_tech_id: number; assigned_tech_name: string }> {
+    return this.patch(`/api/tickets/${ticketId}/assign`, {
+      assigned_tech_id: assignedTechId,
+      reason,
+    });
+  }
+
   /**
    * Upload photo via multipart POST /api/photos
    */

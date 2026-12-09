@@ -986,6 +986,18 @@ class Routes
                 return Auth::jsonSuccess(['service' => 'management', 'status' => 'ready']);
             })->add(Auth::requireRole(Auth::ROLE_MANAGEMENT));
 
+            $userController = new \App\Controllers\UserController();
+            $group->get('/users', [$userController, 'index'])
+                ->add(Auth::requireRole(Auth::ROLE_MANAGEMENT));
+            $group->post('/users', [$userController, 'create'])
+                ->add(Auth::requireRole(Auth::ROLE_MANAGEMENT));
+            $group->patch('/users/{id}', [$userController, 'update'])
+                ->add(Auth::requireRole(Auth::ROLE_MANAGEMENT));
+            $group->get('/users/{id}/activity', [$userController, 'activity'])
+                ->add(Auth::requireRole(Auth::ROLE_MANAGEMENT));
+            $group->patch('/tickets/{id}/assign', [$userController, 'assignTicket'])
+                ->add(Auth::requireRole(Auth::ROLE_MANAGEMENT));
+
             // Admin Seed Real Portfolio Endpoint (Management only)
             $group->post('/admin/seed-demo', function (Request $request, Response $response): Response {
                 require_once dirname(__DIR__) . '/cli/seed_portfolio.php';

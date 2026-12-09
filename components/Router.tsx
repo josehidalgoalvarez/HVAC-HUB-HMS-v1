@@ -35,6 +35,7 @@ const FieldNotesView = React.lazy(() => import('./sops/FieldNotesView').then(m =
 const StockpileInventoryView = React.lazy(() => import('./parts/StockpileInventoryView'));
 const BuyListView = React.lazy(() => import('./parts/BuyListView').then(m => ({ default: m.BuyListView })));
 const ResetPasswordView = React.lazy(() => import('./auth/ResetPasswordView').then(m => ({ default: m.ResetPasswordView })));
+const UsersAdminView = React.lazy(() => import('./admin/UsersAdminView'));
 
 // Note: Ensure PropertyDetailView is the correct new component. 
 // Since we have a duplicate file issue, we are importing from './properties/PropertyDetailView' explicitly.
@@ -59,6 +60,7 @@ interface RouterProps {
   previousView: ViewType | null;
   toggleDarkMode: () => void;
   isDarkMode: boolean;
+  isManagement?: boolean;
   onBackToSignIn?: () => void;
   onRequestNewResetLink?: () => void;
 }
@@ -123,6 +125,7 @@ const Router: React.FC<RouterProps> = ({
   previousView,
   toggleDarkMode,
   isDarkMode,
+  isManagement = false,
   onBackToSignIn,
   onRequestNewResetLink
 }) => {
@@ -538,6 +541,26 @@ const Router: React.FC<RouterProps> = ({
           }}
         />
       );
+
+      case ViewType.USERS:
+        if (!isManagement) {
+          return (
+            <div className="max-w-md mx-auto p-6 text-center space-y-3">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">Management access required</h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                Only management accounts can view and manage team users.
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveView(ViewType.PROPERTIES)}
+                className="h-10 px-4 rounded-lg bg-[#0077b6] text-white text-sm font-semibold"
+              >
+                Return to Properties
+              </button>
+            </div>
+          );
+        }
+        return <UsersAdminView />;
 
       case ViewType.RESET_PASSWORD:
         return (

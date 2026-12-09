@@ -5,9 +5,10 @@ import { ViewType } from '../../types';
 interface BottomNavProps {
   activeView: ViewType;
   onNavigate: (view: ViewType) => void;
+  isManagement?: boolean;
 }
 
-const BottomNav: React.FC<BottomNavProps> = ({ activeView, onNavigate }) => {
+const BottomNav: React.FC<BottomNavProps> = ({ activeView, onNavigate, isManagement = false }) => {
   return (
     <nav className="fixed bottom-0 z-40 w-full border-t border-gray-100 bg-white dark:bg-background-dark dark:border-gray-800 pb-safe pt-2">
       <div className="flex justify-around items-end pb-4 pt-2 max-w-lg mx-auto">
@@ -60,6 +61,17 @@ const BottomNav: React.FC<BottomNavProps> = ({ activeView, onNavigate }) => {
           <span aria-hidden="true" className={`material-symbols-outlined text-[28px] transition-transform duration-200 group-active:scale-90 ${activeView === ViewType.PROFILE ? 'font-variation-settings-fill' : ''}`}>person</span>
           <span className="text-xs font-medium tracking-wide">Profile</span>
         </button>
+
+        {isManagement && (
+          <button
+            id="users-nav-item"
+            onClick={() => onNavigate(ViewType.USERS)}
+            className={`group flex flex-1 flex-col items-center justify-center gap-1 transition-all ${activeView === ViewType.USERS ? 'text-primary scale-110' : 'text-text-sub-light dark:text-text-sub-dark'}`}
+          >
+            <span aria-hidden="true" className={`material-symbols-outlined text-[28px] transition-transform duration-200 group-active:scale-90 ${activeView === ViewType.USERS ? 'font-variation-settings-fill' : ''}`}>group</span>
+            <span className="text-xs font-medium tracking-wide">Users</span>
+          </button>
+        )}
       </div>
     </nav>
   );

@@ -9,10 +9,11 @@ import { UpdateBanner } from '../common/UpdateBanner';
 interface LayoutWrapperProps {
   activeView: ViewType;
   onNavigate: (view: ViewType) => void;
+  isManagement?: boolean;
   children: React.ReactNode;
 }
 
-const LayoutWrapper: React.FC<LayoutWrapperProps> = ({ activeView, onNavigate, children }) => {
+const LayoutWrapper: React.FC<LayoutWrapperProps> = ({ activeView, onNavigate, isManagement = false, children }) => {
   
   // Views where BottomNav should be hidden
   const hiddenViews = [
@@ -47,7 +48,8 @@ const LayoutWrapper: React.FC<LayoutWrapperProps> = ({ activeView, onNavigate, c
       {showBottomNav && (
         <BottomNav 
           activeView={getActiveNavTab()} 
-          onNavigate={onNavigate} 
+          onNavigate={onNavigate}
+          isManagement={isManagement}
         />
       )}
     </div>
