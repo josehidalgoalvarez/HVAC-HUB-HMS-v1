@@ -407,9 +407,12 @@ class PartWorkflow
             [$partId, $destStockpileId]
         );
         if ($destAlloc) {
+            $newDestStatus = (($destAlloc['status'] ?? '') === 'placeholder' && ((int) $destAlloc['quantity'] + $quantity) > 0)
+                ? 'available'
+                : ($destAlloc['status'] ?? 'available');
             Db::execute(
-                'UPDATE `part_stockpile` SET quantity = quantity + ?, updated_at = ? WHERE part_id = ? AND stockpile_id = ?',
-                [$quantity, $now, $partId, $destStockpileId]
+                'UPDATE `part_stockpile` SET quantity = quantity + ?, status = ?, updated_at = ? WHERE part_id = ? AND stockpile_id = ?',
+                [$quantity, $newDestStatus, $now, $partId, $destStockpileId]
             );
         } else {
             Db::execute(
@@ -418,6 +421,19 @@ class PartWorkflow
                 [$partId, $destStockpileId, $quantity, $now, $now]
             );
         }
+
+        // Recompute part.quantity_on_hand as SUM(allocations) and refresh is_reorder
+        $sumRow = Db::fetchOne(
+            'SELECT COALESCE(SUM(quantity), 0) AS total_sum FROM `part_stockpile` WHERE part_id = ?',
+            [$partId]
+        );
+        $newTotalQoh = (int) ($sumRow['total_sum'] ?? 0);
+        $reorderPoint = (int) ($part['reorder_point'] ?? 1);
+        $isReorder = ($newTotalQoh <= $reorderPoint) ? 1 : 0;
+        Db::execute(
+            'UPDATE `part` SET quantity_on_hand = ?, is_reorder = ?, updated_at = ? WHERE id = ?',
+            [$newTotalQoh, $isReorder, $now, $partId]
+        );
 
         $itemName = $part['name'] . ' (Part #' . ($part['part_number'] ?: $partId) . ')';
 

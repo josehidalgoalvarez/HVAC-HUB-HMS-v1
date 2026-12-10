@@ -623,6 +623,118 @@ class McpController
                     'required' => ['building', 'unit', 'status'],
                 ],
             ],
+            [
+                'name' => 'list_stockpiles',
+                'description' => 'List all stockpiles with id, name, location, building, and last_checked_at.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => new \stdClass(),
+                ],
+            ],
+            [
+                'name' => 'list_parts',
+                'description' => 'Search parts by name, part_number, description, category, or compatible_models, optionally filtered by is_reorder or stockpile_id.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'q' => ['type' => 'string', 'description' => 'Optional substring search'],
+                        'is_reorder' => ['type' => 'boolean', 'description' => 'Optional reorder flag filter'],
+                        'stockpile_id' => ['type' => 'integer', 'description' => 'Optional stockpile id filter'],
+                        'limit' => ['type' => 'integer', 'description' => 'Optional max rows (default 50, max 200)'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'add_part',
+                'description' => 'Create a new part (and optional stockpile allocation). Rejects duplicate part_number; creates placeholder allocation when stockpile_id is given with quantity 0.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'name' => ['type' => 'string', 'description' => 'Required non-empty part name'],
+                        'part_number' => ['type' => 'string'],
+                        'category' => ['type' => 'string'],
+                        'description' => ['type' => 'string'],
+                        'quantity' => ['type' => 'integer', 'description' => 'Initial quantity (>= 0)'],
+                        'min_quantity' => ['type' => 'integer'],
+                        'reorder_point' => ['type' => 'integer'],
+                        'unit_cost' => ['type' => 'number'],
+                        'compatible_models' => ['description' => 'Array or JSON string'],
+                        'preferred_supplier_id' => ['type' => 'integer'],
+                        'stockpile_id' => ['type' => 'integer'],
+                        'location_notes' => ['type' => 'string'],
+                    ],
+                    'required' => ['name'],
+                ],
+            ],
+            [
+                'name' => 'update_part',
+                'description' => 'Update part metadata (or allocation location_notes/minimum via allocation_id). Rejects quantity_on_hand (use adjust_stock). Enforces verified-part lock.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'part_id' => ['type' => 'integer', 'description' => 'Required existing part id'],
+                        'reason' => ['type' => 'string', 'description' => 'Required audit reason'],
+                        'name' => ['type' => 'string'],
+                        'part_number' => ['type' => 'string'],
+                        'category' => ['type' => 'string'],
+                        'description' => ['type' => 'string'],
+                        'min_quantity' => ['type' => 'integer'],
+                        'reorder_point' => ['type' => 'integer'],
+                        'unit_cost' => ['type' => 'number'],
+                        'compatible_models' => ['description' => 'Array or JSON string'],
+                        'price_history' => ['description' => 'Array or JSON string'],
+                        'stockpile_id' => ['type' => 'integer'],
+                        'preferred_supplier_id' => ['type' => 'integer'],
+                        'is_reorder' => ['type' => 'boolean'],
+                        'allocation_id' => ['type' => 'integer', 'description' => 'Optional allocation id to update location_notes/minimum'],
+                        'location_notes' => ['type' => 'string'],
+                        'minimum' => ['type' => 'integer'],
+                    ],
+                    'required' => ['part_id', 'reason'],
+                ],
+            ],
+            [
+                'name' => 'adjust_stock',
+                'description' => 'Receive/restock (mode=add) or set counted figure (mode=set) on an allocation, recomputing part quantity_on_hand and is_reorder.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'allocation_id' => ['type' => 'integer', 'description' => 'Required existing allocation id'],
+                        'mode' => ['type' => 'string', 'description' => 'Required: add or set (no default)'],
+                        'quantity' => ['type' => 'integer', 'description' => 'Required integer >= 0'],
+                        'reason' => ['type' => 'string', 'description' => 'Required audit reason'],
+                    ],
+                    'required' => ['allocation_id', 'mode', 'quantity', 'reason'],
+                ],
+            ],
+            [
+                'name' => 'move_part',
+                'description' => 'Transfer stock between two stockpiles, recomputing part quantity_on_hand and transitioning destination placeholder to available.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'part_id' => ['type' => 'integer', 'description' => 'Required existing part id'],
+                        'source_stockpile_id' => ['type' => 'integer', 'description' => 'Required source stockpile id'],
+                        'destination_stockpile_id' => ['type' => 'integer', 'description' => 'Required destination stockpile id'],
+                        'quantity' => ['type' => 'integer', 'description' => 'Quantity to move (default 1, > 0)'],
+                        'notes' => ['type' => 'string'],
+                        'ticket_id' => ['type' => 'integer'],
+                    ],
+                    'required' => ['part_id', 'source_stockpile_id', 'destination_stockpile_id'],
+                ],
+            ],
+            [
+                'name' => 'archive_part',
+                'description' => 'Soft-archive a part (one-way in MCP; refuses if any stockpile has quantity > 0).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'part_id' => ['type' => 'integer', 'description' => 'Required existing part id'],
+                        'reason' => ['type' => 'string', 'description' => 'Required audit reason'],
+                    ],
+                    'required' => ['part_id', 'reason'],
+                ],
+            ],
         ];
 
         return $this->jsonRpcResult($id, ['tools' => $tools]);
@@ -708,6 +820,27 @@ class McpController
 
             case 'list_harvest_candidates':
                 return $this->toolListHarvestCandidates($id, $arguments);
+
+            case 'list_stockpiles':
+                return $this->toolListStockpiles($id);
+
+            case 'list_parts':
+                return $this->toolListParts($id, $arguments);
+
+            case 'add_part':
+                return $this->toolAddPart($id, $arguments, $request);
+
+            case 'update_part':
+                return $this->toolUpdatePart($id, $arguments, $request);
+
+            case 'adjust_stock':
+                return $this->toolAdjustStock($id, $arguments, $request);
+
+            case 'move_part':
+                return $this->toolMovePart($id, $arguments, $request);
+
+            case 'archive_part':
+                return $this->toolArchivePart($id, $arguments, $request);
 
             default:
                 return $this->jsonRpcError($id, -32602, "Unknown tool: {$name}");
@@ -2126,6 +2259,365 @@ class McpController
             return $this->jsonRpcToolContent($id, $rows);
         } catch (Throwable $e) {
             return $this->jsonRpcError($id, -32603, 'Failed to list harvest candidates: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 25: list_stockpiles
+     */
+    private function toolListStockpiles(mixed $id): Response
+    {
+        try {
+            $rows = Stockpile::findAll();
+            return $this->jsonRpcToolContent($id, $rows);
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to list stockpiles: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 26: list_parts
+     */
+    private function toolListParts(mixed $id, array $args): Response
+    {
+        $filters = [];
+        if (isset($args['q']) && trim((string) $args['q']) !== '') {
+            $filters['q'] = trim((string) $args['q']);
+        }
+        if (array_key_exists('is_reorder', $args) && $args['is_reorder'] !== null) {
+            $filters['is_reorder'] = (bool) $args['is_reorder'];
+        }
+        if (isset($args['stockpile_id']) && $args['stockpile_id'] !== '' && $args['stockpile_id'] !== null) {
+            $spId = (int) $args['stockpile_id'];
+            if (Stockpile::findById($spId) === null) {
+                return $this->jsonRpcError($id, -32602, "Stockpile #{$spId} not found");
+            }
+            $filters['stockpile_id'] = $spId;
+        }
+
+        $limit = isset($args['limit']) ? (int) $args['limit'] : 50;
+        if ($limit < 1 || $limit > 200) {
+            return $this->jsonRpcError($id, -32602, 'limit must be between 1 and 200');
+        }
+
+        try {
+            $rows = Part::findAll($filters);
+            if (count($rows) > $limit) {
+                $rows = array_slice($rows, 0, $limit);
+            }
+            return $this->jsonRpcToolContent($id, $rows);
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to list parts: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 27: add_part
+     */
+    private function toolAddPart(mixed $id, array $args, Request $request): Response
+    {
+        $name = trim((string) ($args['name'] ?? ''));
+        if ($name === '') {
+            return $this->jsonRpcError($id, -32602, 'Part name is required');
+        }
+
+        $partNumber = isset($args['part_number']) ? trim((string) $args['part_number']) : '';
+        if ($partNumber !== '') {
+            $existing = Part::findByPartNumber($partNumber);
+            if ($existing !== null) {
+                return $this->jsonRpcError($id, -32602, "Part number '{$partNumber}' already exists (part #{$existing['id']})");
+            }
+        }
+
+        $stockpileId = null;
+        if (isset($args['stockpile_id']) && $args['stockpile_id'] !== '' && $args['stockpile_id'] !== null) {
+            $stockpileId = (int) $args['stockpile_id'];
+            if (Stockpile::findById($stockpileId) === null) {
+                return $this->jsonRpcError($id, -32602, "Stockpile #{$stockpileId} not found");
+            }
+        }
+
+        $quantity = isset($args['quantity']) && $args['quantity'] !== '' && $args['quantity'] !== null ? (int) $args['quantity'] : 0;
+        if ($quantity < 0) {
+            return $this->jsonRpcError($id, -32602, 'quantity must be >= 0');
+        }
+
+        if (isset($args['preferred_supplier_id']) && $args['preferred_supplier_id'] !== '' && $args['preferred_supplier_id'] !== null) {
+            $supId = (int) $args['preferred_supplier_id'];
+            if (!Db::fetchOne('SELECT id FROM supplier WHERE id = ?', [$supId])) {
+                return $this->jsonRpcError($id, -32602, "Supplier #{$supId} not found");
+            }
+        }
+
+        $userId = $request->getAttribute('user_id');
+        $payload = [
+            'name' => $name,
+            'part_number' => $partNumber !== '' ? $partNumber : null,
+            'category' => $args['category'] ?? null,
+            'description' => $args['description'] ?? null,
+            'quantity_on_hand' => $quantity,
+            'min_quantity' => isset($args['min_quantity']) ? (int) $args['min_quantity'] : 1,
+            'reorder_point' => isset($args['reorder_point']) ? (int) $args['reorder_point'] : (isset($args['min_quantity']) ? (int) $args['min_quantity'] : 1),
+            'unit_cost' => isset($args['unit_cost']) ? (float) $args['unit_cost'] : null,
+            'compatible_models' => $args['compatible_models'] ?? [],
+            'preferred_supplier_id' => $args['preferred_supplier_id'] ?? null,
+            'stockpile_id' => $stockpileId,
+            'location_notes' => $args['location_notes'] ?? null,
+            'reject_duplicate' => true,
+            'create_placeholder' => ($stockpileId !== null && $quantity === 0),
+            'user_id' => $userId ? (int) $userId : null,
+        ];
+
+        try {
+            $created = Part::create($payload);
+            $alloc = null;
+            if ($stockpileId !== null) {
+                $alloc = Db::fetchOne(
+                    'SELECT * FROM part_stockpile WHERE part_id = ? AND stockpile_id = ? ORDER BY id DESC LIMIT 1',
+                    [(int) $created['id'], $stockpileId]
+                );
+            }
+            return $this->jsonRpcToolContent($id, ['part' => $created, 'allocation' => $alloc]);
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            return $this->jsonRpcError($id, -32602, $e->getMessage());
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to add part: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 28: update_part
+     */
+    private function toolUpdatePart(mixed $id, array $args, Request $request): Response
+    {
+        if (empty($args['part_id'])) {
+            return $this->jsonRpcError($id, -32602, 'Missing required argument: part_id');
+        }
+        $partId = (int) $args['part_id'];
+        $existing = Part::findById($partId);
+        if ($existing === null) {
+            return $this->jsonRpcError($id, -32602, "Part #{$partId} not found");
+        }
+
+        $reason = isset($args['reason']) ? trim((string) $args['reason']) : '';
+        if ($reason === '') {
+            return $this->jsonRpcError($id, -32602, 'A non-empty reason is required');
+        }
+
+        if (array_key_exists('quantity_on_hand', $args)) {
+            return $this->jsonRpcError($id, -32602, 'quantity_on_hand cannot be edited via update_part; use adjust_stock instead');
+        }
+
+        $allocId = null;
+        $allocRow = null;
+        if (isset($args['allocation_id']) && $args['allocation_id'] !== '' && $args['allocation_id'] !== null) {
+            $allocId = (int) $args['allocation_id'];
+            $allocRow = Db::fetchOne('SELECT * FROM part_stockpile WHERE id = ? AND part_id = ?', [$allocId, $partId]);
+            if (!$allocRow) {
+                return $this->jsonRpcError($id, -32602, "Allocation #{$allocId} not found for part #{$partId}");
+            }
+        }
+
+        if (isset($args['stockpile_id']) && $args['stockpile_id'] !== '' && $args['stockpile_id'] !== null) {
+            $spId = (int) $args['stockpile_id'];
+            if (Stockpile::findById($spId) === null) {
+                return $this->jsonRpcError($id, -32602, "Stockpile #{$spId} not found");
+            }
+        }
+
+        if (isset($args['preferred_supplier_id']) && $args['preferred_supplier_id'] !== '' && $args['preferred_supplier_id'] !== null) {
+            $supId = (int) $args['preferred_supplier_id'];
+            if (!Db::fetchOne('SELECT id FROM supplier WHERE id = ?', [$supId])) {
+                return $this->jsonRpcError($id, -32602, "Supplier #{$supId} not found");
+            }
+        }
+
+        $userId = $request->getAttribute('user_id');
+        try {
+            $updatedPart = Part::update($partId, $args, $userId ? (int) $userId : null, $reason);
+
+            $updatedAlloc = null;
+            if ($allocRow !== null) {
+                $allocFields = ['location_notes', 'minimum'];
+                [$changedAlloc, $normAlloc] = \App\Models\AuditHelper::diffAndRecord(
+                    'part_stockpile',
+                    $allocId,
+                    $allocRow,
+                    $args,
+                    $allocFields,
+                    $userId ? (int) $userId : null,
+                    $reason
+                );
+                if (!empty($normAlloc)) {
+                    $sets = [];
+                    $params = [];
+                    foreach ($normAlloc as $f => $v) {
+                        $sets[] = "`{$f}` = ?";
+                        $params[] = $v;
+                    }
+                    $sets[] = '`updated_at` = CURRENT_TIMESTAMP';
+                    $params[] = $allocId;
+                    Db::execute('UPDATE part_stockpile SET ' . implode(', ', $sets) . ' WHERE id = ?', $params);
+                }
+                $updatedAlloc = Db::fetchOne('SELECT * FROM part_stockpile WHERE id = ?', [$allocId]);
+            }
+
+            return $this->jsonRpcToolContent($id, ['part' => $updatedPart, 'allocation' => $updatedAlloc]);
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            return $this->jsonRpcError($id, -32602, $e->getMessage());
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to update part: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 29: adjust_stock
+     */
+    private function toolAdjustStock(mixed $id, array $args, Request $request): Response
+    {
+        if (empty($args['allocation_id'])) {
+            return $this->jsonRpcError($id, -32602, 'Missing required argument: allocation_id');
+        }
+        $allocId = (int) $args['allocation_id'];
+        $alloc = Db::fetchOne('SELECT * FROM part_stockpile WHERE id = ?', [$allocId]);
+        if (!$alloc) {
+            return $this->jsonRpcError($id, -32602, "Allocation #{$allocId} not found");
+        }
+
+        $mode = isset($args['mode']) ? trim((string) $args['mode']) : '';
+        if (!in_array($mode, ['add', 'set'], true)) {
+            return $this->jsonRpcError($id, -32602, "mode is required and must be 'add' or 'set'");
+        }
+
+        if (!array_key_exists('quantity', $args) || !is_numeric($args['quantity']) || (int) $args['quantity'] != $args['quantity']) {
+            return $this->jsonRpcError($id, -32602, 'quantity is required and must be an integer >= 0');
+        }
+        $qty = (int) $args['quantity'];
+        if ($qty < 0) {
+            return $this->jsonRpcError($id, -32602, 'quantity must be >= 0');
+        }
+
+        $reason = isset($args['reason']) ? trim((string) $args['reason']) : '';
+        if ($reason === '') {
+            return $this->jsonRpcError($id, -32602, 'A non-empty reason is required');
+        }
+
+        $oldQty = (int) $alloc['quantity'];
+        $oldStatus = (string) ($alloc['status'] ?? 'available');
+        $newQty = $mode === 'add' ? ($oldQty + $qty) : $qty;
+        $newStatus = $oldStatus;
+        if ($oldStatus === 'placeholder' && $newQty > 0) {
+            $newStatus = 'available';
+        }
+
+        $partId = (int) $alloc['part_id'];
+        $userId = $request->getAttribute('user_id');
+        $now = gmdate('Y-m-d H:i:s');
+
+        try {
+            Db::execute(
+                'UPDATE part_stockpile SET quantity = ?, status = ?, updated_at = ? WHERE id = ?',
+                [$newQty, $newStatus, $now, $allocId]
+            );
+            \App\Models\Correction::record(
+                'part_stockpile',
+                $allocId,
+                'quantity',
+                (string) $oldQty,
+                (string) $newQty,
+                $userId ? (int) $userId : null,
+                $reason
+            );
+
+            $sumRow = Db::fetchOne('SELECT COALESCE(SUM(quantity), 0) AS total_sum FROM part_stockpile WHERE part_id = ?', [$partId]);
+            $newTotalQoh = (int) ($sumRow['total_sum'] ?? 0);
+            $partRow = Part::findById($partId);
+            $reorderPoint = (int) ($partRow['reorder_point'] ?? 1);
+            $isReorder = ($newTotalQoh <= $reorderPoint) ? 1 : 0;
+            Db::execute(
+                'UPDATE part SET quantity_on_hand = ?, is_reorder = ?, updated_at = ? WHERE id = ?',
+                [$newTotalQoh, $isReorder, $now, $partId]
+            );
+
+            $updatedAlloc = Db::fetchOne('SELECT * FROM part_stockpile WHERE id = ?', [$allocId]);
+            $updatedPart = Part::findById($partId);
+            return $this->jsonRpcToolContent($id, ['allocation' => $updatedAlloc, 'part' => $updatedPart]);
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to adjust stock: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 30: move_part
+     */
+    private function toolMovePart(mixed $id, array $args, Request $request): Response
+    {
+        if (empty($args['part_id']) || empty($args['source_stockpile_id']) || empty($args['destination_stockpile_id'])) {
+            return $this->jsonRpcError($id, -32602, 'part_id, source_stockpile_id, and destination_stockpile_id are required');
+        }
+
+        $partId = (int) $args['part_id'];
+        $sourceId = (int) $args['source_stockpile_id'];
+        $destId = (int) $args['destination_stockpile_id'];
+        $qty = isset($args['quantity']) ? (int) $args['quantity'] : 1;
+
+        if ($qty <= 0) {
+            return $this->jsonRpcError($id, -32602, 'quantity must be > 0');
+        }
+        if (Part::findById($partId) === null) {
+            return $this->jsonRpcError($id, -32602, "Part #{$partId} not found");
+        }
+        if (Stockpile::findById($sourceId) === null) {
+            return $this->jsonRpcError($id, -32602, "Source stockpile #{$sourceId} not found");
+        }
+        if (Stockpile::findById($destId) === null) {
+            return $this->jsonRpcError($id, -32602, "Destination stockpile #{$destId} not found");
+        }
+        if ($sourceId === $destId) {
+            return $this->jsonRpcError($id, -32602, 'Source and destination stockpiles cannot be identical');
+        }
+
+        $userId = $request->getAttribute('user_id');
+        try {
+            $res = \App\Models\PartWorkflow::transferStock([
+                'source_type' => 'stockpile',
+                'part_id' => $partId,
+                'source_stockpile_id' => $sourceId,
+                'destination_stockpile_id' => $destId,
+                'quantity' => $qty,
+                'notes' => $args['notes'] ?? null,
+                'ticket_id' => $args['ticket_id'] ?? null,
+            ], $userId ? (int) $userId : null);
+            return $this->jsonRpcToolContent($id, $res);
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            return $this->jsonRpcError($id, -32602, $e->getMessage());
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to move part: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 31: archive_part
+     */
+    private function toolArchivePart(mixed $id, array $args, Request $request): Response
+    {
+        if (empty($args['part_id'])) {
+            return $this->jsonRpcError($id, -32602, 'Missing required argument: part_id');
+        }
+        $partId = (int) $args['part_id'];
+        $reason = isset($args['reason']) ? trim((string) $args['reason']) : '';
+        if ($reason === '') {
+            return $this->jsonRpcError($id, -32602, 'A non-empty reason is required');
+        }
+
+        $userId = $request->getAttribute('user_id');
+        try {
+            $archived = Part::archive($partId, $userId ? (int) $userId : null, $reason);
+            return $this->jsonRpcToolContent($id, $archived);
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            return $this->jsonRpcError($id, -32602, $e->getMessage());
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to archive part: ' . $e->getMessage());
         }
     }
 

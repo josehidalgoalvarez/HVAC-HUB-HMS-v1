@@ -141,7 +141,7 @@ class Stockpile
                 FROM part_stockpile ps
                 JOIN part p ON ps.part_id = p.id
                 JOIN stockpile sp ON ps.stockpile_id = sp.id
-                WHERE ps.stockpile_id = ?
+                WHERE ps.stockpile_id = ?" . (Part::hasArchivedColumn() ? " AND COALESCE(p.is_archived, 0) = 0" : "") . "
                 ORDER BY p.name ASC";
 
         $rows = Db::fetchAll($sql, [$stockpileId]);

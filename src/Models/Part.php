@@ -78,6 +78,15 @@ class Part
             $params[] = $filters['since'];
         }
 
+        if (!empty($filters['stockpile_id'])) {
+            $where[] = 'EXISTS (SELECT 1 FROM part_stockpile ps WHERE ps.part_id = p.id AND ps.stockpile_id = ?)';
+            $params[] = (int) $filters['stockpile_id'];
+        }
+
+        if (empty($filters['include_archived']) && self::hasArchivedColumn()) {
+            $where[] = 'COALESCE(p.is_archived, 0) = 0';
+        }
+
         $whereClause = !empty($where) ? 'WHERE ' . implode(' AND ', $where) : '';
 
         $sql = "SELECT p.*,
@@ -183,6 +192,9 @@ class Part
         if ($partNumber !== null) {
             $existing = self::findByPartNumber($partNumber);
             if ($existing !== null) {
+                if (!empty($data['reject_duplicate'])) {
+                    throw new \InvalidArgumentException("Part number '{$partNumber}' already exists (part #{$existing['id']})");
+                }
                 $existingId = (int) $existing['id'];
                 self::update($existingId, $data, $data['user_id'] ?? null, 'Upsert part record');
                 if ($stockpileId !== null && $qtyOnHand > 0) {
@@ -218,15 +230,80 @@ class Part
         );
         $id = (int) Db::lastInsertId();
 
+        $locationNotes = isset($data['location_notes']) && trim((string) $data['location_notes']) !== ''
+            ? trim((string) $data['location_notes'])
+            : null;
+
         if ($stockpileId !== null && $qtyOnHand > 0) {
             Db::execute(
                 'INSERT INTO part_stockpile (part_id, stockpile_id, quantity, status, location_notes, created_at, updated_at)
                  VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)',
-                [$id, $stockpileId, $qtyOnHand, 'available', 'Initial stock']
+                [$id, $stockpileId, $qtyOnHand, 'available', $locationNotes ?? 'Initial stock']
+            );
+        } elseif ($stockpileId !== null && $qtyOnHand === 0 && !empty($data['create_placeholder'])) {
+            Db::execute(
+                'INSERT INTO part_stockpile (part_id, stockpile_id, quantity, status, location_notes, created_at, updated_at)
+                 VALUES (?, ?, 0, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)',
+                [$id, $stockpileId, 'placeholder', $locationNotes]
             );
         }
 
         return self::findById($id) ?? [];
+    }
+
+    /**
+     * Soft-archive a part (one-way in MCP; refuses if any stockpile holds quantity > 0).
+     */
+    public static function archive(int $id, ?int $userId = null, ?string $reason = null): array
+    {
+        $current = self::findById($id);
+        if ($current === null) {
+            throw new RuntimeException("Part #{$id} not found");
+        }
+        if (!empty($current['is_archived'])) {
+            throw new RuntimeException("Part #{$id} is already archived");
+        }
+
+        $stocked = Db::fetchAll(
+            'SELECT ps.stockpile_id, ps.quantity, sp.name AS stockpile_name
+             FROM part_stockpile ps
+             JOIN stockpile sp ON ps.stockpile_id = sp.id
+             WHERE ps.part_id = ? AND ps.quantity > 0',
+            [$id]
+        );
+        if (!empty($stocked)) {
+            $names = array_map(
+                static fn(array $r): string => "{$r['stockpile_name']} (#{$r['stockpile_id']}, qty {$r['quantity']})",
+                $stocked
+            );
+            throw new RuntimeException("Cannot archive part #{$id}: stock on hand at " . implode(', ', $names));
+        }
+
+        Db::execute('UPDATE part SET is_archived = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [$id]);
+        Correction::record('part', $id, 'is_archived', '0', '1', $userId, $reason ?? 'Archived via MCP');
+
+        return self::findById($id) ?? [];
+    }
+
+    /**
+     * Check whether part.is_archived column exists on the active DB.
+     */
+    public static function hasArchivedColumn(): bool
+    {
+        try {
+            $pdo = Db::get();
+            if ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+                foreach (Db::fetchAll('PRAGMA table_info(part)') as $col) {
+                    if (($col['name'] ?? '') === 'is_archived') {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            return Db::fetchOne("SHOW COLUMNS FROM `part` LIKE 'is_archived'") !== null;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**

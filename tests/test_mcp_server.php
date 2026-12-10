@@ -109,7 +109,7 @@ $resList = dispatchJsonRpc($app, $validToken, [
 ]);
 assertMcp($resList['status'] === 200, '3.1 tools/list returns HTTP 200', $passes, $failures);
 $tools = $resList['body']['result']['tools'] ?? [];
-assertMcp(count($tools) === 24, '3.2 tools/list returns exactly 24 tools (got ' . count($tools) . ')', $passes, $failures);
+assertMcp(count($tools) === 31, '3.2 tools/list returns exactly 31 tools (got ' . count($tools) . ')', $passes, $failures);
 
 $expectedToolNames = [
     'list_tickets',
@@ -136,11 +136,18 @@ $expectedToolNames = [
     'update_unit',
     'list_buy_list',
     'list_harvest_candidates',
+    'list_stockpiles',
+    'list_parts',
+    'add_part',
+    'update_part',
+    'adjust_stock',
+    'move_part',
+    'archive_part',
 ];
 $toolNames = array_column($tools, 'name');
 sort($expectedToolNames);
 sort($toolNames);
-assertMcp($toolNames === $expectedToolNames, '3.3 All 24 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
+assertMcp($toolNames === $expectedToolNames, '3.3 All 31 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
 
 // 6. Tool Call: get_counts matches canonical schema
 $resCounts = dispatchJsonRpc($app, $validToken, [
@@ -1748,6 +1755,302 @@ try {
         '20.3 Stockpile::findAll carries last_checked_at on every row without leaking stockpile.updated_at',
         $passes, $failures
     );
+
+    // Ensure part.is_archived exists in SQLite test transaction (mirrors migration 067)
+    $hasArchCol = false;
+    foreach ($pdo->query('PRAGMA table_info(part)')->fetchAll(PDO::FETCH_ASSOC) as $colInfo) {
+        if (($colInfo['name'] ?? '') === 'is_archived') {
+            $hasArchCol = true;
+            break;
+        }
+    }
+    if (!$hasArchCol) {
+        $pdo->exec('ALTER TABLE part ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0');
+    }
+
+    // 21.x list_stockpiles
+    $res21_1 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2101, 'method' => 'tools/call',
+        'params' => ['name' => 'list_stockpiles', 'arguments' => []],
+    ]);
+    $d21_1 = json_decode($res21_1['body']['result']['content'][0]['text'] ?? '[]', true);
+    $spFound = false;
+    foreach ($d21_1 as $spItem) {
+        if ((int) ($spItem['id'] ?? 0) === 9991 && array_key_exists('last_checked_at', $spItem)) {
+            $spFound = true;
+            break;
+        }
+    }
+    assertMcp($res21_1['status'] === 200 && $spFound, '21.1 list_stockpiles returns seeded stockpiles with last_checked_at', $passes, $failures);
+
+    // 22.x list_parts
+    $res22_1 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2201, 'method' => 'tools/call',
+        'params' => ['name' => 'list_parts', 'arguments' => ['q' => 'Test LC Part', 'stockpile_id' => 9991, 'limit' => 10]],
+    ]);
+    $d22_1 = json_decode($res22_1['body']['result']['content'][0]['text'] ?? '[]', true);
+    assertMcp(
+        $res22_1['status'] === 200 && count($d22_1) === 1 && (int) ($d22_1[0]['id'] ?? 0) === 9995,
+        '22.1 list_parts finds part by name substring and respects stockpile_id and limit',
+        $passes, $failures
+    );
+
+    $res22_bad = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2202, 'method' => 'tools/call',
+        'params' => ['name' => 'list_parts', 'arguments' => ['stockpile_id' => 999999]],
+    ]);
+    assertMcp(($res22_bad['body']['error']['code'] ?? 0) === -32602, '22.2 list_parts unknown stockpile_id rejected (-32602)', $passes, $failures);
+
+    // 23.x add_part (available allocation, zero-quantity placeholder, duplicate guard, bad stockpile)
+    $res23_1 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2301, 'method' => 'tools/call',
+        'params' => ['name' => 'add_part', 'arguments' => [
+            'name' => 'Frigidaire Water Filter',
+            'part_number' => 'FRIG-WF-2301',
+            'quantity' => 2,
+            'stockpile_id' => 9991,
+            'location_notes' => 'Shelf A1',
+        ]],
+    ]);
+    $d23_1 = json_decode($res23_1['body']['result']['content'][0]['text'] ?? '{}', true);
+    $partId23_1 = (int) ($d23_1['part']['id'] ?? 0);
+    $allocId23_1 = (int) ($d23_1['allocation']['id'] ?? 0);
+    assertMcp(
+        $res23_1['status'] === 200 && $partId23_1 > 0 && $allocId23_1 > 0
+        && ($d23_1['allocation']['status'] ?? '') === 'available'
+        && (int) ($d23_1['allocation']['quantity'] ?? 0) === 2,
+        '23.1 add_part creates part with available allocation when quantity > 0',
+        $passes, $failures
+    );
+
+    $res23_2 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2302, 'method' => 'tools/call',
+        'params' => ['name' => 'add_part', 'arguments' => [
+            'name' => 'Placeholder Sensor',
+            'part_number' => 'PLH-SNS-2302',
+            'quantity' => 0,
+            'stockpile_id' => 9991,
+            'location_notes' => 'Bin wall #6 shelf',
+        ]],
+    ]);
+    $d23_2 = json_decode($res23_2['body']['result']['content'][0]['text'] ?? '{}', true);
+    $partId23_2 = (int) ($d23_2['part']['id'] ?? 0);
+    $allocId23_2 = (int) ($d23_2['allocation']['id'] ?? 0);
+    assertMcp(
+        $res23_2['status'] === 200 && $partId23_2 > 0 && $allocId23_2 > 0
+        && ($d23_2['allocation']['status'] ?? '') === 'placeholder'
+        && (int) ($d23_2['allocation']['quantity'] ?? -1) === 0
+        && ($d23_2['allocation']['location_notes'] ?? '') === 'Bin wall #6 shelf',
+        '23.2 add_part with quantity 0 and stockpile_id creates placeholder allocation',
+        $passes, $failures
+    );
+
+    $res23_dup = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2303, 'method' => 'tools/call',
+        'params' => ['name' => 'add_part', 'arguments' => ['name' => 'Dup', 'part_number' => 'FRIG-WF-2301']],
+    ]);
+    assertMcp(($res23_dup['body']['error']['code'] ?? 0) === -32602, '23.3 add_part duplicate part_number rejected (-32602)', $passes, $failures);
+
+    $res23_badsp = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2304, 'method' => 'tools/call',
+        'params' => ['name' => 'add_part', 'arguments' => ['name' => 'Bad SP', 'stockpile_id' => 999999]],
+    ]);
+    assertMcp(($res23_badsp['body']['error']['code'] ?? 0) === -32602, '23.4 add_part unknown stockpile_id rejected (-32602)', $passes, $failures);
+
+    // 24.x update_part (description + allocation_id, quantity_on_hand rejected, verified lock holds)
+    $res24_1 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2401, 'method' => 'tools/call',
+        'params' => ['name' => 'update_part', 'arguments' => [
+            'part_id' => $partId23_1,
+            'description' => 'Fits 565 range',
+            'allocation_id' => $allocId23_1,
+            'location_notes' => 'Shelf B2',
+            'minimum' => 3,
+            'reason' => 'Updated notes and min',
+        ]],
+    ]);
+    $d24_1 = json_decode($res24_1['body']['result']['content'][0]['text'] ?? '{}', true);
+    assertMcp(
+        $res24_1['status'] === 200
+        && ($d24_1['part']['description'] ?? '') === 'Fits 565 range'
+        && ($d24_1['allocation']['location_notes'] ?? '') === 'Shelf B2'
+        && (int) ($d24_1['allocation']['minimum'] ?? 0) === 3,
+        '24.1 update_part edits description and allocation location_notes/minimum with audit',
+        $passes, $failures
+    );
+
+    $res24_qoh = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2402, 'method' => 'tools/call',
+        'params' => ['name' => 'update_part', 'arguments' => ['part_id' => $partId23_1, 'quantity_on_hand' => 99, 'reason' => 'Nope']],
+    ]);
+    assertMcp(
+        ($res24_qoh['body']['error']['code'] ?? 0) === -32602
+        && str_contains($res24_qoh['body']['error']['message'] ?? '', 'adjust_stock'),
+        '24.2 update_part rejects quantity_on_hand and names adjust_stock (-32602)',
+        $passes, $failures
+    );
+
+    $pdo->exec("INSERT INTO part (id, name, part_number, quantity_on_hand, reorder_point) VALUES (9996, 'Verified Lock Part', 'A16944601', 1, 1)");
+    $res24_lock = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2403, 'method' => 'tools/call',
+        'params' => ['name' => 'update_part', 'arguments' => ['part_id' => 9996, 'part_number' => 'HACKED', 'reason' => 'Test lock']],
+    ]);
+    assertMcp(($res24_lock['body']['error']['code'] ?? 0) === -32602, '24.3 update_part enforces verified-part lock on A16944601 (-32602)', $passes, $failures);
+
+    // 25.x adjust_stock (add, set, placeholder transition, rejections)
+    $res25_add = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2501, 'method' => 'tools/call',
+        'params' => ['name' => 'adjust_stock', 'arguments' => ['allocation_id' => $allocId23_1, 'mode' => 'add', 'quantity' => 4, 'reason' => 'Received 4']],
+    ]);
+    $d25_add = json_decode($res25_add['body']['result']['content'][0]['text'] ?? '{}', true);
+    assertMcp(
+        $res25_add['status'] === 200
+        && (int) ($d25_add['allocation']['quantity'] ?? 0) === 6
+        && (int) ($d25_add['part']['quantity_on_hand'] ?? 0) === 6,
+        '25.1 adjust_stock add increments allocation and recomputes part quantity_on_hand',
+        $passes, $failures
+    );
+
+    $res25_set0 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2502, 'method' => 'tools/call',
+        'params' => ['name' => 'adjust_stock', 'arguments' => ['allocation_id' => $allocId23_2, 'mode' => 'set', 'quantity' => 0, 'reason' => 'Still 0']],
+    ]);
+    $d25_set0 = json_decode($res25_set0['body']['result']['content'][0]['text'] ?? '{}', true);
+    assertMcp(
+        $res25_set0['status'] === 200 && ($d25_set0['allocation']['status'] ?? '') === 'placeholder',
+        '25.2 adjust_stock set 0 on placeholder keeps status placeholder',
+        $passes, $failures
+    );
+
+    $res25_set5 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2503, 'method' => 'tools/call',
+        'params' => ['name' => 'adjust_stock', 'arguments' => ['allocation_id' => $allocId23_2, 'mode' => 'set', 'quantity' => 5, 'reason' => 'Counted 5']],
+    ]);
+    $d25_set5 = json_decode($res25_set5['body']['result']['content'][0]['text'] ?? '{}', true);
+    assertMcp(
+        $res25_set5['status'] === 200
+        && ($d25_set5['allocation']['status'] ?? '') === 'available'
+        && (int) ($d25_set5['part']['quantity_on_hand'] ?? 0) === 5,
+        '25.3 adjust_stock set > 0 flips placeholder -> available and recomputes part total',
+        $passes, $failures
+    );
+
+    $res25_nomode = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2504, 'method' => 'tools/call',
+        'params' => ['name' => 'adjust_stock', 'arguments' => ['allocation_id' => $allocId23_1, 'quantity' => 1, 'reason' => 'Missing mode']],
+    ]);
+    $res25_neg = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2505, 'method' => 'tools/call',
+        'params' => ['name' => 'adjust_stock', 'arguments' => ['allocation_id' => $allocId23_1, 'mode' => 'add', 'quantity' => -1, 'reason' => 'Neg']],
+    ]);
+    $res25_badalloc = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2506, 'method' => 'tools/call',
+        'params' => ['name' => 'adjust_stock', 'arguments' => ['allocation_id' => 999999, 'mode' => 'set', 'quantity' => 1, 'reason' => 'Ghost']],
+    ]);
+    assertMcp(
+        ($res25_nomode['body']['error']['code'] ?? 0) === -32602
+        && ($res25_neg['body']['error']['code'] ?? 0) === -32602
+        && ($res25_badalloc['body']['error']['code'] ?? 0) === -32602,
+        '25.4 adjust_stock rejects missing mode, negative quantity, and unknown allocation_id (-32602)',
+        $passes, $failures
+    );
+
+    // 26.x move_part (transfer, recompute, destination placeholder -> available, rejections)
+    $pdo->exec("INSERT INTO part_stockpile (part_id, stockpile_id, quantity, status, minimum) VALUES ({$partId23_1}, 9992, 0, 'placeholder', 1)");
+    $res26_1 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2601, 'method' => 'tools/call',
+        'params' => ['name' => 'move_part', 'arguments' => [
+            'part_id' => $partId23_1,
+            'source_stockpile_id' => 9991,
+            'destination_stockpile_id' => 9992,
+            'quantity' => 2,
+            'notes' => 'Move to 9992',
+        ]],
+    ]);
+    $destRow26 = $pdo->query("SELECT quantity, status FROM part_stockpile WHERE part_id = {$partId23_1} AND stockpile_id = 9992")->fetch(PDO::FETCH_ASSOC);
+    $partRow26 = $pdo->query("SELECT quantity_on_hand FROM part WHERE id = {$partId23_1}")->fetch(PDO::FETCH_ASSOC);
+    assertMcp(
+        $res26_1['status'] === 200
+        && (int) ($destRow26['quantity'] ?? 0) === 2
+        && ($destRow26['status'] ?? '') === 'available'
+        && (int) ($partRow26['quantity_on_hand'] ?? 0) === 6,
+        '26.1 move_part moves quantity, flips destination placeholder -> available, and recomputes part total',
+        $passes, $failures
+    );
+
+    $res26_insuff = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2602, 'method' => 'tools/call',
+        'params' => ['name' => 'move_part', 'arguments' => ['part_id' => $partId23_1, 'source_stockpile_id' => 9991, 'destination_stockpile_id' => 9992, 'quantity' => 999]],
+    ]);
+    $res26_same = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2603, 'method' => 'tools/call',
+        'params' => ['name' => 'move_part', 'arguments' => ['part_id' => $partId23_1, 'source_stockpile_id' => 9991, 'destination_stockpile_id' => 9991, 'quantity' => 1]],
+    ]);
+    assertMcp(
+        ($res26_insuff['body']['error']['code'] ?? 0) === -32602
+        && ($res26_same['body']['error']['code'] ?? 0) === -32602,
+        '26.2 move_part rejects insufficient source stock and same source/destination (-32602)',
+        $passes, $failures
+    );
+
+    // 27.x archive_part (refuses stock > 0, archives at 0, hides from list_parts/search_parts/get_stockpile, refuses double-archive)
+    $res27_stock = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2701, 'method' => 'tools/call',
+        'params' => ['name' => 'archive_part', 'arguments' => ['part_id' => $partId23_1, 'reason' => 'Has stock']],
+    ]);
+    assertMcp(
+        ($res27_stock['body']['error']['code'] ?? 0) === -32602
+        && str_contains($res27_stock['body']['error']['message'] ?? '', 'MCP Active Depot'),
+        '27.1 archive_part refuses part with quantity > 0 and names stockpile (-32602)',
+        $passes, $failures
+    );
+
+    // Zero out $allocId23_2 then archive $partId23_2
+    dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2702, 'method' => 'tools/call',
+        'params' => ['name' => 'adjust_stock', 'arguments' => ['allocation_id' => $allocId23_2, 'mode' => 'set', 'quantity' => 0, 'reason' => 'Cleared before archive']],
+    ]);
+    $res27_ok = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2703, 'method' => 'tools/call',
+        'params' => ['name' => 'archive_part', 'arguments' => ['part_id' => $partId23_2, 'reason' => 'Discontinued']],
+    ]);
+    $d27_ok = json_decode($res27_ok['body']['result']['content'][0]['text'] ?? '{}', true);
+    $res27_lp = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2704, 'method' => 'tools/call',
+        'params' => ['name' => 'list_parts', 'arguments' => ['q' => 'PLH-SNS-2302']],
+    ]);
+    $res27_sp = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2705, 'method' => 'tools/call',
+        'params' => ['name' => 'search_parts', 'arguments' => ['q' => 'PLH-SNS-2302']],
+    ]);
+    $res27_gs = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2706, 'method' => 'tools/call',
+        'params' => ['name' => 'get_stockpile', 'arguments' => ['id' => 9991]],
+    ]);
+    $lp27 = json_decode($res27_lp['body']['result']['content'][0]['text'] ?? '[]', true);
+    $sp27 = json_decode($res27_sp['body']['result']['content'][0]['text'] ?? '{}', true);
+    $gs27 = json_decode($res27_gs['body']['result']['content'][0]['text'] ?? '{}', true);
+    $gsHasArchived = false;
+    foreach ($gs27['parts_allocations'] ?? [] as $allocRow) {
+        if ((int) ($allocRow['part_id'] ?? 0) === $partId23_2) {
+            $gsHasArchived = true;
+        }
+    }
+    assertMcp(
+        $res27_ok['status'] === 200
+        && (int) ($d27_ok['is_archived'] ?? 0) === 1
+        && count($lp27) === 0
+        && count($sp27['verified_parts'] ?? []) === 0
+        && !$gsHasArchived,
+        '27.2 archive_part sets is_archived = 1 and hides part from list_parts, search_parts, and get_stockpile',
+        $passes, $failures
+    );
+
+    $res27_dup = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2707, 'method' => 'tools/call',
+        'params' => ['name' => 'archive_part', 'arguments' => ['part_id' => $partId23_2, 'reason' => 'Again']],
+    ]);
+    assertMcp(($res27_dup['body']['error']['code'] ?? 0) === -32602, '27.3 archive_part of already-archived part rejected (-32602)', $passes, $failures);
 
 } finally {
     $pdo->rollBack();
