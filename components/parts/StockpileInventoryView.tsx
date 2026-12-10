@@ -18,6 +18,7 @@ import { useData } from '../../hooks/useData';
 import { useFilteredList } from '../../hooks/useFilteredList';
 import { useModalState } from '../../hooks/useModalState';
 import { formatLastChecked } from '../../utils/dateUtils';
+import { parseAllocationText, groupAllocationsByBin } from '../../utils/parseAllocationText';
 
 interface StockpileInventoryViewProps {
   stockpileId: number | string;
@@ -767,11 +768,17 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
           />
         ) : (
           /* Inventory Items Grid */
-          <div className="space-y-3">
-            {filteredItems.map(item => {
-              const isPlaceholder = item.status === 'placeholder';
-              const isBelowMin = !isPlaceholder && (item.is_below_minimum || item.quantity < item.minimum);
-              return (
+          <div className="space-y-4">
+            {groupAllocationsByBin(filteredItems).map(group => (
+              <div key={group.label} className="space-y-2.5">
+                <div className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 px-1">
+                  {group.label} · {group.items.length} {group.items.length === 1 ? 'part' : 'parts'}
+                </div>
+                {group.items.map(item => {
+                  const isPlaceholder = item.status === 'placeholder';
+                  const isBelowMin = !isPlaceholder && (item.is_below_minimum || item.quantity < item.minimum);
+                  const parsed = parseAllocationText(item.location_notes || item.description);
+                  return (
                 <div
                   key={`item-${item.allocation_id}`}
                   className={`p-4 rounded-2xl bg-white dark:bg-card-dark border transition-all ${
@@ -820,6 +827,22 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
                         <div className="text-xs text-gray-500 font-mono mt-0.5 flex items-center gap-1">
                           <span aria-hidden="true" className="material-symbols-outlined text-[14px]">tag</span>
                           {item.part_number}
+                        </div>
+                      )}
+                      {(parsed.bin || (parsed.code && parsed.code !== item.part_number)) && (
+                        <div className="flex items-center gap-2 flex-wrap mt-1 text-xs text-gray-500 dark:text-gray-400">
+                          {parsed.bin && (
+                            <span className="inline-flex items-center gap-1">
+                              <span aria-hidden="true" className="material-symbols-outlined text-[14px]">place</span>
+                              <span>{parsed.bin}</span>
+                            </span>
+                          )}
+                          {parsed.code && parsed.code !== item.part_number && (
+                            <span className="inline-flex items-center gap-1 font-mono">
+                              <span aria-hidden="true" className="material-symbols-outlined text-[14px]">tag</span>
+                              <span>{parsed.code}</span>
+                            </span>
+                          )}
                         </div>
                       )}
                     </div>
@@ -905,8 +928,10 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
                     </button>
                   </div>
                 </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            ))}
           </div>
         )}
       </PullToRefresh>

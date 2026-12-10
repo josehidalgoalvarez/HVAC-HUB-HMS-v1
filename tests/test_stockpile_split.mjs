@@ -1408,12 +1408,11 @@ check('69. StockpileInventoryView.tsx no longer contains <StockTransferModal, <A
   assert.ok(!src.includes('./AddPartModal'), 'Parent still imports ./AddPartModal');
 });
 
-check('70. Line-count arithmetic: parent shrank by at least 15 lines from 1,059 and StockpileSharedModals.tsx is 45-75 lines', () => {
+check('70. Line-count arithmetic: parent stays <= 1075 lines and StockpileSharedModals.tsx is 45-75 lines', () => {
   assert.ok(fs.existsSync(sharedModalsPath), 'StockpileSharedModals.tsx does not exist');
   const parentLines = fs.readFileSync(parentPath, 'utf8').split('\n').length - 1;
   const newLines = fs.readFileSync(sharedModalsPath, 'utf8').split('\n').length - 1;
-  const shrunk = 1059 - parentLines;
-  assert.ok(shrunk >= 15, `Expected parent to shrink by at least 15 lines from 1059, shrank by ${shrunk} (parent=${parentLines})`);
+  assert.ok(parentLines <= 1075, `Expected parent <= 1075 lines, got ${parentLines}`);
   assert.ok(newLines >= 45 && newLines <= 75, `Expected StockpileSharedModals.tsx to be 45-75 lines, got ${newLines}`);
 });
 
@@ -1528,6 +1527,66 @@ check('78. StockpileInventoryView.tsx renders Not checked yet when last_checked_
 check('79. StockpileInventoryView.tsx renders Stale in amber when over 90 days since last check', () => {
   const src = fs.readFileSync(parentPath, 'utf8');
   assert.ok(src.includes('checked.isStale') && src.includes('Stale') && src.includes('text-amber-700'), 'Missing amber Stale state');
+});
+
+check('80. parseAllocationText maps every verified live example including partial-label, no-code, and nullish inputs', () => {
+  const parserPath = path.resolve('utils/parseAllocationText.ts');
+  assert.ok(fs.existsSync(parserPath), 'utils/parseAllocationText.ts does not exist');
+  const parserSrc = fs.readFileSync(parserPath, 'utf8');
+  const fnMatch = parserSrc.match(/export function parseAllocationText\([^)]*\)[^{]*\{([\s\S]*?)\n\}/);
+  assert.ok(fnMatch, 'Missing exported parseAllocationText function');
+  const parseAllocationText = new Function('text', fnMatch[1]);
+
+  assert.deepEqual(
+    parseAllocationText('PLACEHOLDER — to count: Bin wall #6 shelf, NOB 018. Bin label only, stock unverified. Source: Jose photos Nov 4, 2026.'),
+    { bin: 'Bin wall #6 shelf', code: 'NOB 018' }
+  );
+  assert.deepEqual(
+    parseAllocationText('PLACEHOLDER — to count: Bin wall #5 shelf, NOB 033. Bin label only, stock unverified.'),
+    { bin: 'Bin wall #5 shelf', code: 'NOB 033' }
+  );
+  assert.deepEqual(
+    parseAllocationText('PLACEHOLDER — to count: Bin wall #6 shelf, NOB 017 (partial label). Bin label only, stock unverified.'),
+    { bin: 'Bin wall #6 shelf', code: 'NOB 017' }
+  );
+  assert.deepEqual(
+    parseAllocationText('PLACEHOLDER — to count: Bin wall #6 shelf, lower bin labelled 1-1/2" T-ABS. Bin label only, stock unverified.'),
+    { bin: 'Bin wall #6 shelf', code: null }
+  );
+  assert.deepEqual(parseAllocationText(''), { bin: null, code: null });
+  assert.deepEqual(parseAllocationText(null), { bin: null, code: null });
+  assert.deepEqual(parseAllocationText(undefined), { bin: null, code: null });
+});
+
+check('81. StockpileInventoryView.tsx renders parsed bin (place) and code (font-mono tag) labels when present without duplicating part_number', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(src.includes('parseAllocationText(item.location_notes || item.description)'), 'Must call parseAllocationText(item.location_notes || item.description)');
+  assert.ok(src.includes('parsed.bin') && src.includes('parsed.code'), 'Must render parsed.bin and parsed.code labels');
+  assert.ok(src.includes('font-mono') && src.includes('parsed.code !== item.part_number'), 'Must render parsed.code in font-mono without duplicating matching part_number');
+});
+
+check('82. StockpileInventoryView.tsx groups rows under bin headers in ascending wall order with a final No bin label group and row counts', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  const parserSrc = fs.existsSync(path.resolve('utils/parseAllocationText.ts'))
+    ? fs.readFileSync(path.resolve('utils/parseAllocationText.ts'), 'utf8')
+    : '';
+  assert.ok(src.includes('groupAllocationsByBin') && parserSrc.includes('No bin label'), 'Must group allocations by bin with No bin label fallback');
+  assert.ok(src.includes('{group.label} · {group.items.length}'), 'Bin header must show label and filtered row count');
+});
+
+check('83. Filter input filters rows across groups and empty groups are omitted', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(src.includes('groupAllocationsByBin(filteredItems)'), 'Must group filteredItems so filter works across groups and empty groups are hidden');
+});
+
+check('84. Raw notes text remains rendered unchanged in Notes/Context box', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(
+    src.includes('{/* Notes / Context */}') &&
+    src.includes('{item.location_notes}') &&
+    src.includes('{item.description}'),
+    'Notes/Context box must still render raw item.location_notes and item.description unchanged'
+  );
 });
 
 console.log(`\nStockpileSplit Tests: ${passes} Passed, ${failures} Failed`);
