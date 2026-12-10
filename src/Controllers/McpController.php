@@ -10,6 +10,7 @@ use App\Models\Equipment;
 use App\Models\Part;
 use App\Models\RunSheet;
 use App\Models\RunSheetBlock;
+use App\Models\SOP;
 use App\Models\Stockpile;
 use App\Models\Ticket;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -735,6 +736,75 @@ class McpController
                     'required' => ['part_id', 'reason'],
                 ],
             ],
+            [
+                'name' => 'list_sops',
+                'description' => 'List SOPs as lightweight summaries without steps (includes todo_verify and step_count).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'q' => ['type' => 'string', 'description' => 'Optional substring filter on title, category, or id'],
+                        'category' => ['type' => 'string', 'description' => 'Optional exact category filter'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'get_sop',
+                'description' => 'Get one SOP by slug with full steps in position order, tools, parts, gates, and todo_verify flags.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'sop_id' => ['type' => 'string', 'description' => 'Required SOP slug id (e.g. sop-gas-furnace-service)'],
+                    ],
+                    'required' => ['sop_id'],
+                ],
+            ],
+            [
+                'name' => 'list_sop_runs',
+                'description' => 'List insert-only SOP runs filtered by ticket_id, sop_id, or all (newest first).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'ticket_id' => ['type' => 'integer', 'description' => 'Optional ticket id filter'],
+                        'sop_id' => ['type' => 'string', 'description' => 'Optional SOP slug filter'],
+                        'limit' => ['type' => 'integer', 'description' => 'Optional max rows (default 50, max 200)'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'create_sop_run',
+                'description' => 'Record an insert-only timed SOP run against a verified SOP definition (and optional verified ticket).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'sop_id' => ['type' => 'string', 'description' => 'Required existing SOP slug id'],
+                        'ticket_id' => ['type' => 'integer', 'description' => 'Optional existing ticket id'],
+                        'technician' => ['type' => 'string', 'description' => 'Optional technician name (default Jose (Tech))'],
+                        'started_at' => ['type' => 'string', 'description' => 'Optional ISO/SQL start timestamp'],
+                        'finished_at' => ['type' => 'string', 'description' => 'Optional ISO/SQL finish timestamp'],
+                        'total_seconds' => ['type' => 'integer', 'description' => 'Optional total duration in seconds (>= 0)'],
+                        'notes' => ['type' => 'string', 'description' => 'Optional run notes'],
+                        'acknowledged_gates' => ['type' => 'array', 'description' => 'Optional acknowledged compliance gate IDs/labels'],
+                        'weather_warnings' => ['type' => 'array', 'description' => 'Optional weather warnings'],
+                        'steps' => [
+                            'type' => 'array',
+                            'description' => 'Step timings/notes keyed by definition position (instruction text is always sourced from the SOP definition)',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'position' => ['type' => 'integer'],
+                                    'started_at' => ['type' => 'string'],
+                                    'completed_at' => ['type' => 'string'],
+                                    'duration_seconds' => ['type' => 'integer'],
+                                    'note' => ['type' => 'string'],
+                                    'deviation' => ['type' => 'boolean'],
+                                ],
+                                'required' => ['position'],
+                            ],
+                        ],
+                    ],
+                    'required' => ['sop_id'],
+                ],
+            ],
         ];
 
         return $this->jsonRpcResult($id, ['tools' => $tools]);
@@ -841,6 +911,18 @@ class McpController
 
             case 'archive_part':
                 return $this->toolArchivePart($id, $arguments, $request);
+
+            case 'list_sops':
+                return $this->toolListSops($id, $arguments);
+
+            case 'get_sop':
+                return $this->toolGetSop($id, $arguments);
+
+            case 'list_sop_runs':
+                return $this->toolListSopRuns($id, $arguments);
+
+            case 'create_sop_run':
+                return $this->toolCreateSopRun($id, $arguments);
 
             default:
                 return $this->jsonRpcError($id, -32602, "Unknown tool: {$name}");
@@ -2618,6 +2700,217 @@ class McpController
             return $this->jsonRpcError($id, -32602, $e->getMessage());
         } catch (Throwable $e) {
             return $this->jsonRpcError($id, -32603, 'Failed to archive part: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 32: list_sops
+     */
+    private function toolListSops(mixed $id, array $args): Response
+    {
+        $filters = [];
+        if (array_key_exists('q', $args) && $args['q'] !== null) {
+            if (!is_string($args['q'])) {
+                return $this->jsonRpcError($id, -32602, 'Invalid q: must be a string');
+            }
+            $q = trim($args['q']);
+            if ($q !== '') {
+                $filters['q'] = $q;
+            }
+        }
+        if (array_key_exists('category', $args) && $args['category'] !== null) {
+            if (!is_string($args['category'])) {
+                return $this->jsonRpcError($id, -32602, 'Invalid category: must be a string');
+            }
+            $category = trim($args['category']);
+            if ($category !== '') {
+                $filters['category'] = $category;
+            }
+        }
+
+        try {
+            $sops = SOP::findAll($filters);
+            $summaries = array_map(static function (array $sop): array {
+                return [
+                    'id' => $sop['id'],
+                    'title' => $sop['title'],
+                    'category' => $sop['category'],
+                    'version' => (int) $sop['version'],
+                    'todo_verify' => (int) $sop['todo_verify'],
+                    'step_count' => count($sop['steps'] ?? []),
+                ];
+            }, $sops);
+            return $this->jsonRpcToolContent($id, $summaries);
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to list SOPs: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 33: get_sop
+     */
+    private function toolGetSop(mixed $id, array $args): Response
+    {
+        if (!isset($args['sop_id']) || !is_string($args['sop_id']) || trim($args['sop_id']) === '') {
+            return $this->jsonRpcError($id, -32602, 'Missing or invalid required argument: sop_id');
+        }
+        $sopId = trim($args['sop_id']);
+
+        try {
+            $sop = SOP::findById($sopId);
+            if (!$sop) {
+                return $this->jsonRpcError($id, -32602, "Unknown sop_id: {$sopId}");
+            }
+            return $this->jsonRpcToolContent($id, $sop);
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to get SOP: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 34: list_sop_runs
+     */
+    private function toolListSopRuns(mixed $id, array $args): Response
+    {
+        $ticketId = null;
+        if (array_key_exists('ticket_id', $args) && $args['ticket_id'] !== null) {
+            if (!is_int($args['ticket_id']) || $args['ticket_id'] <= 0) {
+                return $this->jsonRpcError($id, -32602, 'Invalid ticket_id: must be a positive integer');
+            }
+            $ticketId = $args['ticket_id'];
+        }
+
+        $sopId = null;
+        if (array_key_exists('sop_id', $args) && $args['sop_id'] !== null) {
+            if (!is_string($args['sop_id']) || trim($args['sop_id']) === '') {
+                return $this->jsonRpcError($id, -32602, 'Invalid sop_id: must be a non-empty string');
+            }
+            $sopId = trim($args['sop_id']);
+        }
+
+        $limit = 50;
+        if (array_key_exists('limit', $args) && $args['limit'] !== null) {
+            if (!is_int($args['limit']) || $args['limit'] <= 0 || $args['limit'] > 200) {
+                return $this->jsonRpcError($id, -32602, 'Invalid limit: must be an integer between 1 and 200');
+            }
+            $limit = $args['limit'];
+        }
+
+        try {
+            $runs = SOP::getRuns($ticketId, $sopId);
+            $runs = array_slice($runs, 0, $limit);
+            foreach ($runs as &$run) {
+                $deviations = 0;
+                foreach ($run['steps'] ?? [] as $step) {
+                    if (!empty($step['deviation'])) {
+                        $deviations++;
+                    }
+                }
+                $run['deviations_count'] = $deviations;
+            }
+            unset($run);
+            return $this->jsonRpcToolContent($id, $runs);
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to list SOP runs: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 35: create_sop_run
+     */
+    private function toolCreateSopRun(mixed $id, array $args): Response
+    {
+        if (!isset($args['sop_id']) || !is_string($args['sop_id']) || trim($args['sop_id']) === '') {
+            return $this->jsonRpcError($id, -32602, 'Missing or invalid required argument: sop_id');
+        }
+        $sopId = trim($args['sop_id']);
+
+        $sop = SOP::findById($sopId);
+        if (!$sop) {
+            return $this->jsonRpcError($id, -32602, "Unknown sop_id: {$sopId}");
+        }
+
+        $ticketId = null;
+        if (array_key_exists('ticket_id', $args) && $args['ticket_id'] !== null) {
+            if (!is_int($args['ticket_id']) || $args['ticket_id'] <= 0) {
+                return $this->jsonRpcError($id, -32602, 'Invalid ticket_id: must be a positive integer');
+            }
+            $ticketId = $args['ticket_id'];
+            if (!Ticket::findById($ticketId)) {
+                return $this->jsonRpcError($id, -32602, "Unknown ticket_id: #{$ticketId}");
+            }
+        }
+
+        $totalSeconds = 0;
+        if (array_key_exists('total_seconds', $args) && $args['total_seconds'] !== null) {
+            if (!is_int($args['total_seconds']) || $args['total_seconds'] < 0) {
+                return $this->jsonRpcError($id, -32602, 'Invalid total_seconds: must be a non-negative integer');
+            }
+            $totalSeconds = $args['total_seconds'];
+        }
+
+        $defStepsByPos = [];
+        foreach ($sop['steps'] ?? [] as $defStep) {
+            $defStepsByPos[(int) $defStep['position']] = $defStep;
+        }
+
+        $inputSteps = $args['steps'] ?? null;
+        if (!is_array($inputSteps)) {
+            $inputSteps = [];
+        }
+        if (count($defStepsByPos) > 0 && count($inputSteps) === 0) {
+            return $this->jsonRpcError($id, -32602, 'Invalid steps: SOP has steps, so at least one step is required');
+        }
+
+        $sanitizedSteps = [];
+        foreach ($inputSteps as $idx => $st) {
+            if (!is_array($st) || !isset($st['position']) || !is_int($st['position'])) {
+                return $this->jsonRpcError($id, -32602, "Invalid steps[{$idx}].position: must be an integer");
+            }
+            $pos = $st['position'];
+            if (!isset($defStepsByPos[$pos])) {
+                return $this->jsonRpcError($id, -32602, "Invalid position {$pos}: not found in SOP {$sopId}");
+            }
+            $dur = 0;
+            if (array_key_exists('duration_seconds', $st) && $st['duration_seconds'] !== null) {
+                if (!is_int($st['duration_seconds']) || $st['duration_seconds'] < 0) {
+                    return $this->jsonRpcError($id, -32602, "Invalid duration_seconds at position {$pos}: must be a non-negative integer");
+                }
+                $dur = $st['duration_seconds'];
+            }
+            $sanitizedSteps[] = [
+                'position' => $pos,
+                'instruction' => $defStepsByPos[$pos]['instruction'],
+                'started_at' => $st['started_at'] ?? null,
+                'completed_at' => $st['completed_at'] ?? null,
+                'duration_seconds' => $dur,
+                'note' => isset($st['note']) ? (string) $st['note'] : null,
+                'deviation' => !empty($st['deviation']),
+            ];
+        }
+
+        $payload = [
+            'sop_id' => $sopId,
+            'ticket_id' => $ticketId,
+            'technician' => isset($args['technician']) && is_string($args['technician']) && trim($args['technician']) !== ''
+                ? trim($args['technician'])
+                : 'Jose (Tech)',
+            'started_at' => $args['started_at'] ?? null,
+            'finished_at' => $args['finished_at'] ?? null,
+            'total_seconds' => $totalSeconds,
+            'notes' => isset($args['notes']) ? (string) $args['notes'] : null,
+            'acknowledged_gates' => is_array($args['acknowledged_gates'] ?? null) ? $args['acknowledged_gates'] : [],
+            'weather_warnings' => is_array($args['weather_warnings'] ?? null) ? $args['weather_warnings'] : [],
+            'steps' => $sanitizedSteps,
+        ];
+
+        try {
+            $run = SOP::createRun($payload);
+            return $this->jsonRpcToolContent($id, $run);
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            return $this->jsonRpcError($id, -32602, $e->getMessage());
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to create SOP run: ' . $e->getMessage());
         }
     }
 

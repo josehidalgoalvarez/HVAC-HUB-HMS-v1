@@ -109,7 +109,7 @@ $resList = dispatchJsonRpc($app, $validToken, [
 ]);
 assertMcp($resList['status'] === 200, '3.1 tools/list returns HTTP 200', $passes, $failures);
 $tools = $resList['body']['result']['tools'] ?? [];
-assertMcp(count($tools) === 31, '3.2 tools/list returns exactly 31 tools (got ' . count($tools) . ')', $passes, $failures);
+assertMcp(count($tools) === 35, '3.2 tools/list returns exactly 35 tools (got ' . count($tools) . ')', $passes, $failures);
 
 $expectedToolNames = [
     'list_tickets',
@@ -143,11 +143,15 @@ $expectedToolNames = [
     'adjust_stock',
     'move_part',
     'archive_part',
+    'list_sops',
+    'get_sop',
+    'list_sop_runs',
+    'create_sop_run',
 ];
 $toolNames = array_column($tools, 'name');
 sort($expectedToolNames);
 sort($toolNames);
-assertMcp($toolNames === $expectedToolNames, '3.3 All 31 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
+assertMcp($toolNames === $expectedToolNames, '3.3 All 35 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
 
 // 6. Tool Call: get_counts matches canonical schema
 $resCounts = dispatchJsonRpc($app, $validToken, [
@@ -2051,6 +2055,218 @@ try {
         'params' => ['name' => 'archive_part', 'arguments' => ['part_id' => $partId23_2, 'reason' => 'Again']],
     ]);
     assertMcp(($res27_dup['body']['error']['code'] ?? 0) === -32602, '27.3 archive_part of already-archived part rejected (-32602)', $passes, $failures);
+
+    // 28.x - 31.x: SOP read + run tools (list_sops, get_sop, list_sop_runs, create_sop_run)
+    $existingSopCount = (int) $pdo->query("SELECT COUNT(*) FROM sop")->fetchColumn();
+    $hasFurnace = (bool) $pdo->query("SELECT 1 FROM sop WHERE id = 'sop-gas-furnace-service'")->fetch();
+    $pdo->exec("INSERT OR IGNORE INTO sop (id, title, category, version, required_tools, required_parts, access_requirements, compliance_gates, weather_exposure, two_person, todo_verify, source_note) VALUES
+        ('sop-gas-furnace-service', 'Gas furnace service (CSA B149.1-25 / TSSA)', 'Gas / HVAC', 2, '[\"Manometer\"]', '[]', '[]', '[{\"id\":\"tssa-gas\",\"label\":\"TSSA\"}]', NULL, NULL, 1, 'Furnace test seed'),
+        ('sop-test-draft', 'DRAFT: Water heater ECO check', 'Water Heating', 1, '[\"Multimeter\"]', '[\"Element\"]', '[\"24h notice\"]', '[]', 'indoor', 0, 1, 'Draft test seed'),
+        ('sop-empty-test', 'Empty SOP Shell', 'General', 1, '[]', '[]', '[]', '[]', NULL, NULL, 0, 'Zero steps test seed')");
+    $stmtStep28 = $pdo->prepare("INSERT OR IGNORE INTO sop_step (sop_id, position, instruction, est_minutes, phase, todo_verify) VALUES (?, ?, ?, ?, ?, ?)");
+    if (!$hasFurnace) {
+        for ($p = 1; $p <= 74; $p++) {
+            $stmtStep28->execute(['sop-gas-furnace-service', $p, "Furnace step {$p}", $p === 7 ? 5 : null, $p <= 10 ? 'prep' : 'inspect', 0]);
+        }
+    }
+    $stmtStep28->execute(['sop-test-draft', 1, 'Canonical step 1 instruction', 5, 'prep', 1]);
+    $stmtStep28->execute(['sop-test-draft', 2, 'Canonical step 2 instruction', null, 'verify', 0]);
+
+    $expectedSopCount = $existingSopCount + ($hasFurnace ? 2 : 3);
+    $furnaceExpectedSteps = (int) $pdo->query("SELECT COUNT(*) FROM sop_step WHERE sop_id = 'sop-gas-furnace-service'")->fetchColumn();
+    $furnaceExpectedVersion = (int) $pdo->query("SELECT version FROM sop WHERE id = 'sop-gas-furnace-service'")->fetchColumn();
+    $furnaceExpectedTodo = (int) $pdo->query("SELECT todo_verify FROM sop WHERE id = 'sop-gas-furnace-service'")->fetchColumn();
+
+    $pdo->exec("INSERT INTO ticket (title, status, priority, building_id, unit_id) VALUES ('SOP Run Test Ticket', 'open', 'medium', 1, 1)");
+    $ticketId28 = (int) $pdo->lastInsertId();
+
+    // 28.1 list_sops returns summaries without steps
+    $res28_1 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2801, 'method' => 'tools/call',
+        'params' => ['name' => 'list_sops', 'arguments' => new stdClass()],
+    ]);
+    $d28_1 = json_decode($res28_1['body']['result']['content'][0]['text'] ?? '[]', true);
+    $furnaceSummary = null;
+    $emptySummary = null;
+    $anyHasSteps = false;
+    foreach ($d28_1 as $row) {
+        if (array_key_exists('steps', $row)) {
+            $anyHasSteps = true;
+        }
+        if (($row['id'] ?? '') === 'sop-gas-furnace-service') {
+            $furnaceSummary = $row;
+        }
+        if (($row['id'] ?? '') === 'sop-empty-test') {
+            $emptySummary = $row;
+        }
+    }
+    assertMcp(
+        $res28_1['status'] === 200
+        && count($d28_1) === $expectedSopCount
+        && !$anyHasSteps
+        && $furnaceSummary !== null
+        && (int) ($furnaceSummary['version'] ?? 0) === $furnaceExpectedVersion
+        && (int) ($furnaceSummary['step_count'] ?? 0) === $furnaceExpectedSteps
+        && (int) ($furnaceSummary['todo_verify'] ?? -1) === $furnaceExpectedTodo
+        && $emptySummary !== null
+        && (int) ($emptySummary['todo_verify'] ?? -1) === 0,
+        '28.1 list_sops returns summaries without steps, preserving todo_verify and step_count',
+        $passes, $failures
+    );
+
+    // 28.2 list_sops q and category filters
+    $res28_q = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2802, 'method' => 'tools/call',
+        'params' => ['name' => 'list_sops', 'arguments' => ['q' => 'furnace']],
+    ]);
+    $d28_q = json_decode($res28_q['body']['result']['content'][0]['text'] ?? '[]', true);
+    $res28_cat = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2803, 'method' => 'tools/call',
+        'params' => ['name' => 'list_sops', 'arguments' => ['category' => 'Water Heating']],
+    ]);
+    $d28_cat = json_decode($res28_cat['body']['result']['content'][0]['text'] ?? '[]', true);
+    assertMcp(
+        count($d28_q) >= 1 && in_array('sop-gas-furnace-service', array_column($d28_q, 'id'), true)
+        && count($d28_cat) >= 1 && in_array('sop-test-draft', array_column($d28_cat, 'id'), true),
+        '28.2 list_sops q and category filters return matching SOPs',
+        $passes, $failures
+    );
+
+    // 29.1 get_sop returns full steps in position order with todo_verify
+    $res29_1 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2901, 'method' => 'tools/call',
+        'params' => ['name' => 'get_sop', 'arguments' => ['sop_id' => 'sop-gas-furnace-service']],
+    ]);
+    $d29_1 = json_decode($res29_1['body']['result']['content'][0]['text'] ?? '{}', true);
+    $steps29 = $d29_1['steps'] ?? [];
+    assertMcp(
+        $res29_1['status'] === 200
+        && count($steps29) === $furnaceExpectedSteps
+        && (int) ($steps29[0]['position'] ?? 0) === 1
+        && (int) ($steps29[$furnaceExpectedSteps - 1]['position'] ?? 0) === $furnaceExpectedSteps
+        && array_key_exists('todo_verify', $d29_1)
+        && array_key_exists('todo_verify', $steps29[0])
+        && is_array($d29_1['required_tools'] ?? null),
+        '29.1 get_sop returns full steps in position order with todo_verify flags',
+        $passes, $failures
+    );
+
+    // 29.2 get_sop unknown slug -> -32602
+    $res29_bad = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 2902, 'method' => 'tools/call',
+        'params' => ['name' => 'get_sop', 'arguments' => ['sop_id' => 'sop-does-not-exist']],
+    ]);
+    assertMcp(($res29_bad['body']['error']['code'] ?? 0) === -32602, '29.2 get_sop unknown slug rejected (-32602)', $passes, $failures);
+
+    // 30.1 create_sop_run records run, uses definition-sourced step instruction (ignoring caller text), appends timeline
+    $res30_ok = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3001, 'method' => 'tools/call',
+        'params' => [
+            'name' => 'create_sop_run',
+            'arguments' => [
+                'sop_id' => 'sop-test-draft',
+                'ticket_id' => $ticketId28,
+                'total_seconds' => 120,
+                'notes' => 'Checked in field',
+                'steps' => [
+                    ['position' => 1, 'instruction' => 'HACKED CALLER TEXT', 'duration_seconds' => 60, 'note' => 'step 1 ok', 'deviation' => false],
+                    ['position' => 2, 'duration_seconds' => 60, 'deviation' => true, 'note' => 'adjusted'],
+                ],
+            ],
+        ],
+    ]);
+    $d30_ok = json_decode($res30_ok['body']['result']['content'][0]['text'] ?? '{}', true);
+    $tlCount30 = (int) $pdo->query("SELECT COUNT(*) FROM ticket_timeline WHERE ticket_id = {$ticketId28} AND event_type = 'sop_run_completed'")->fetchColumn();
+    assertMcp(
+        $res30_ok['status'] === 200
+        && (int) ($d30_ok['id'] ?? 0) > 0
+        && ($d30_ok['technician'] ?? '') === 'Jose (Tech)'
+        && count($d30_ok['steps'] ?? []) === 2
+        && ($d30_ok['steps'][0]['instruction'] ?? '') === 'Canonical step 1 instruction'
+        && ($d30_ok['steps'][1]['instruction'] ?? '') === 'Canonical step 2 instruction'
+        && $tlCount30 === 1,
+        '30.1 create_sop_run snapshots definition instruction (ignoring caller text) and appends timeline event',
+        $passes, $failures
+    );
+
+    // 30.2 create_sop_run unknown ticket -> -32602 with no run written
+    $runsBefore30_2 = (int) $pdo->query("SELECT COUNT(*) FROM sop_run")->fetchColumn();
+    $res30_badTicket = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3002, 'method' => 'tools/call',
+        'params' => [
+            'name' => 'create_sop_run',
+            'arguments' => [
+                'sop_id' => 'sop-test-draft',
+                'ticket_id' => 999999,
+                'steps' => [['position' => 1, 'duration_seconds' => 10]],
+            ],
+        ],
+    ]);
+    $runsAfter30_2 = (int) $pdo->query("SELECT COUNT(*) FROM sop_run")->fetchColumn();
+    assertMcp(
+        ($res30_badTicket['body']['error']['code'] ?? 0) === -32602 && $runsAfter30_2 === $runsBefore30_2,
+        '30.2 create_sop_run unknown ticket rejected (-32602) with no run written',
+        $passes, $failures
+    );
+
+    // 30.3 create_sop_run invalid step position -> -32602 with no run written
+    $res30_badPos = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3003, 'method' => 'tools/call',
+        'params' => [
+            'name' => 'create_sop_run',
+            'arguments' => [
+                'sop_id' => 'sop-test-draft',
+                'ticket_id' => $ticketId28,
+                'steps' => [['position' => 99, 'duration_seconds' => 10]],
+            ],
+        ],
+    ]);
+    $runsAfter30_3 = (int) $pdo->query("SELECT COUNT(*) FROM sop_run")->fetchColumn();
+    assertMcp(
+        ($res30_badPos['body']['error']['code'] ?? 0) === -32602 && $runsAfter30_3 === $runsBefore30_2,
+        '30.3 create_sop_run invalid step position rejected (-32602) with no run written',
+        $passes, $failures
+    );
+
+    // 30.4 empty steps rejected when SOP has steps; allowed when SOP has 0 steps
+    $res30_emptyDraft = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3004, 'method' => 'tools/call',
+        'params' => ['name' => 'create_sop_run', 'arguments' => ['sop_id' => 'sop-test-draft', 'steps' => []]],
+    ]);
+    $res30_emptyZero = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3005, 'method' => 'tools/call',
+        'params' => ['name' => 'create_sop_run', 'arguments' => ['sop_id' => 'sop-empty-test', 'steps' => []]],
+    ]);
+    assertMcp(
+        ($res30_emptyDraft['body']['error']['code'] ?? 0) === -32602 && $res30_emptyZero['status'] === 200,
+        '30.4 create_sop_run rejects empty steps on SOP with steps and allows empty steps on 0-step SOP',
+        $passes, $failures
+    );
+
+    // 31.1 list_sop_runs filters by ticket_id and sop_id, rejects limit > 200
+    $res31_ticket = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3101, 'method' => 'tools/call',
+        'params' => ['name' => 'list_sop_runs', 'arguments' => ['ticket_id' => $ticketId28]],
+    ]);
+    $d31_ticket = json_decode($res31_ticket['body']['result']['content'][0]['text'] ?? '[]', true);
+    $res31_sop = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3102, 'method' => 'tools/call',
+        'params' => ['name' => 'list_sop_runs', 'arguments' => ['sop_id' => 'sop-empty-test']],
+    ]);
+    $d31_sop = json_decode($res31_sop['body']['result']['content'][0]['text'] ?? '[]', true);
+    $res31_badLim = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3103, 'method' => 'tools/call',
+        'params' => ['name' => 'list_sop_runs', 'arguments' => ['limit' => 201]],
+    ]);
+    assertMcp(
+        $res31_ticket['status'] === 200
+        && count($d31_ticket) === 1
+        && (int) ($d31_ticket[0]['deviations_count'] ?? -1) === 1
+        && count($d31_sop) === 1
+        && ($res31_badLim['body']['error']['code'] ?? 0) === -32602,
+        '31.1 list_sop_runs filters by ticket_id and sop_id, includes deviations_count, rejects limit > 200',
+        $passes, $failures
+    );
 
 } finally {
     $pdo->rollBack();

@@ -17,11 +17,34 @@ class SOP
     /**
      * Get all SOPs with their steps.
      *
+     * @param array{q?: string, category?: string} $filters
      * @return array<int, array<string, mixed>>
      */
-    public static function findAll(): array
+    public static function findAll(array $filters = []): array
     {
-        $rows = Db::fetchAll('SELECT * FROM `sop` ORDER BY category ASC, title ASC');
+        $where = [];
+        $params = [];
+
+        if (!empty($filters['category'])) {
+            $where[] = 'category = ?';
+            $params[] = (string) $filters['category'];
+        }
+
+        if (!empty($filters['q'])) {
+            $term = '%' . mb_strtolower((string) $filters['q']) . '%';
+            $where[] = '(LOWER(title) LIKE ? OR LOWER(category) LIKE ? OR LOWER(id) LIKE ?)';
+            $params[] = $term;
+            $params[] = $term;
+            $params[] = $term;
+        }
+
+        $sql = 'SELECT * FROM `sop` ';
+        if (!empty($where)) {
+            $sql .= 'WHERE ' . implode(' AND ', $where) . ' ';
+        }
+        $sql .= 'ORDER BY category ASC, title ASC';
+
+        $rows = Db::fetchAll($sql, $params);
         $sops = [];
         foreach ($rows as $row) {
             $sops[] = self::hydrateSop($row);
