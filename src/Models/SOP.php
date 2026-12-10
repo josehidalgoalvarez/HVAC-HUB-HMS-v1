@@ -332,4 +332,221 @@ class SOP
 
         return $runs;
     }
+
+    /**
+     * Create a new SOP ONLY as a draft (forced version = 1, todo_verify = 1 on SOP and all steps).
+     * Provenance is recorded in source_note; no Correction rows are written (SOP ids are text slugs).
+     *
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    public static function createDraft(array $data): array
+    {
+        $sopId = isset($data['sop_id']) && is_string($data['sop_id']) ? trim($data['sop_id']) : '';
+        if ($sopId === '' || !preg_match('/^sop-[a-z0-9-]+$/', $sopId)) {
+            throw new InvalidArgumentException('Invalid sop_id: must match ^sop-[a-z0-9-]+$');
+        }
+        if (self::findById($sopId) !== null) {
+            throw new InvalidArgumentException("SOP already exists: {$sopId}");
+        }
+
+        $title = isset($data['title']) && is_string($data['title']) ? trim($data['title']) : '';
+        if ($title === '') {
+            throw new InvalidArgumentException('Invalid title: must be a non-empty string');
+        }
+
+        $category = isset($data['category']) && is_string($data['category']) && trim($data['category']) !== ''
+            ? trim($data['category'])
+            : 'Unassigned [JOSE: confirm]';
+
+        $stringList = static function (mixed $val, string $field): array {
+            if ($val === null) {
+                return [];
+            }
+            if (!is_array($val)) {
+                throw new InvalidArgumentException("Invalid {$field}: must be an array of strings");
+            }
+            $out = [];
+            foreach ($val as $idx => $item) {
+                if (!is_string($item) || trim($item) === '') {
+                    throw new InvalidArgumentException("Invalid {$field}[{$idx}]: must be a non-empty string");
+                }
+                $out[] = trim($item);
+            }
+            return $out;
+        };
+
+        $requiredTools = $stringList($data['required_tools'] ?? null, 'required_tools');
+        $requiredParts = $stringList($data['required_parts'] ?? null, 'required_parts');
+        $accessRequirements = $stringList($data['access_requirements'] ?? null, 'access_requirements');
+
+        $complianceGates = [];
+        if (isset($data['compliance_gates']) && $data['compliance_gates'] !== null) {
+            if (!is_array($data['compliance_gates'])) {
+                throw new InvalidArgumentException('Invalid compliance_gates: must be an array');
+            }
+            foreach ($data['compliance_gates'] as $idx => $gate) {
+                if (!is_array($gate)
+                    || !isset($gate['id']) || !is_string($gate['id']) || trim($gate['id']) === ''
+                    || !isset($gate['label']) || !is_string($gate['label']) || trim($gate['label']) === ''
+                ) {
+                    throw new InvalidArgumentException("Invalid compliance_gates[{$idx}]: each gate requires non-empty string id and label");
+                }
+                $entry = [
+                    'id' => trim($gate['id']),
+                    'label' => trim($gate['label']),
+                ];
+                if (isset($gate['reference']) && is_string($gate['reference'])) {
+                    $entry['reference'] = trim($gate['reference']);
+                }
+                if (isset($gate['requirement']) && is_string($gate['requirement'])) {
+                    $entry['requirement'] = trim($gate['requirement']);
+                }
+                $complianceGates[] = $entry;
+            }
+        }
+
+        $weatherExposure = null;
+        if (array_key_exists('weather_exposure', $data) && $data['weather_exposure'] !== null) {
+            $allowedWeather = ['indoor', 'exterior', 'exterior_ladder'];
+            if (!is_string($data['weather_exposure']) || !in_array($data['weather_exposure'], $allowedWeather, true)) {
+                throw new InvalidArgumentException('Invalid weather_exposure: must be indoor, exterior, exterior_ladder, or null');
+            }
+            $weatherExposure = $data['weather_exposure'];
+        }
+
+        $twoPerson = null;
+        if (array_key_exists('two_person', $data) && $data['two_person'] !== null) {
+            if (!is_int($data['two_person']) || !in_array($data['two_person'], [0, 1], true)) {
+                throw new InvalidArgumentException('Invalid two_person: must be 0, 1, or null');
+            }
+            $twoPerson = $data['two_person'];
+        }
+
+        if (!isset($data['steps']) || !is_array($data['steps']) || count($data['steps']) === 0) {
+            throw new InvalidArgumentException('Invalid steps: at least one step is required');
+        }
+
+        $sanitizedSteps = [];
+        foreach (array_values($data['steps']) as $idx => $step) {
+            if (!is_array($step) || !isset($step['instruction']) || !is_string($step['instruction']) || trim($step['instruction']) === '') {
+                throw new InvalidArgumentException("Invalid steps[{$idx}].instruction: must be a non-empty string");
+            }
+            $estMinutes = null;
+            if (array_key_exists('est_minutes', $step) && $step['est_minutes'] !== null) {
+                if (!is_int($step['est_minutes']) || $step['est_minutes'] < 0) {
+                    throw new InvalidArgumentException("Invalid steps[{$idx}].est_minutes: must be a non-negative integer or null");
+                }
+                $estMinutes = $step['est_minutes'];
+            }
+            $phase = null;
+            if (array_key_exists('phase', $step) && $step['phase'] !== null) {
+                if (!is_string($step['phase'])) {
+                    throw new InvalidArgumentException("Invalid steps[{$idx}].phase: must be a string or null");
+                }
+                $phaseTrim = trim($step['phase']);
+                $phase = $phaseTrim !== '' ? $phaseTrim : null;
+            }
+            $sanitizedSteps[] = [
+                'position' => $idx + 1,
+                'instruction' => trim($step['instruction']),
+                'est_minutes' => $estMinutes,
+                'phase' => $phase,
+            ];
+        }
+
+        $technician = isset($data['technician']) && is_string($data['technician']) && trim($data['technician']) !== ''
+            ? trim($data['technician'])
+            : 'Jose (Tech)';
+
+        $creationLine = '[' . gmdate('Y-m-d') . " — {$technician}] Draft created via MCP.";
+        $callerNote = isset($data['source_note']) && is_string($data['source_note']) ? trim($data['source_note']) : '';
+        $sourceNote = $callerNote !== '' ? "{$creationLine}\n\n{$callerNote}" : $creationLine;
+
+        $pdo = Db::get();
+        $mustCommit = false;
+        if (!$pdo->inTransaction()) {
+            $pdo->beginTransaction();
+            $mustCommit = true;
+        }
+
+        try {
+            Db::execute(
+                'INSERT INTO `sop` (id, title, category, version, required_tools, required_parts, access_requirements, compliance_gates, weather_exposure, two_person, todo_verify, source_note)
+                 VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 1, ?)',
+                [
+                    $sopId,
+                    $title,
+                    $category,
+                    json_encode($requiredTools, JSON_UNESCAPED_SLASHES),
+                    json_encode($requiredParts, JSON_UNESCAPED_SLASHES),
+                    json_encode($accessRequirements, JSON_UNESCAPED_SLASHES),
+                    json_encode($complianceGates, JSON_UNESCAPED_SLASHES),
+                    $weatherExposure,
+                    $twoPerson,
+                    $sourceNote,
+                ]
+            );
+
+            foreach ($sanitizedSteps as $st) {
+                Db::execute(
+                    'INSERT INTO `sop_step` (sop_id, position, instruction, est_minutes, phase, todo_verify)
+                     VALUES (?, ?, ?, ?, ?, 1)',
+                    [
+                        $sopId,
+                        $st['position'],
+                        $st['instruction'],
+                        $st['est_minutes'],
+                        $st['phase'],
+                    ]
+                );
+            }
+
+            if ($mustCommit && $pdo->inTransaction()) {
+                $pdo->commit();
+            }
+        } catch (Throwable $e) {
+            if ($mustCommit && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        return self::findById($sopId) ?? [];
+    }
+
+    /**
+     * Append a dated entry to an existing SOP's source_note column only.
+     *
+     * @return array<string, mixed>
+     */
+    public static function appendNote(string $sopId, string $note, string $technician = 'Jose (Tech)'): array
+    {
+        $sopId = trim($sopId);
+        if ($sopId === '') {
+            throw new InvalidArgumentException('Missing or invalid required argument: sop_id');
+        }
+        $sop = self::findById($sopId);
+        if (!$sop) {
+            throw new InvalidArgumentException("Unknown sop_id: {$sopId}");
+        }
+
+        $noteTrim = trim($note);
+        if ($noteTrim === '') {
+            throw new InvalidArgumentException('Invalid note: must be a non-empty string');
+        }
+        if (mb_strlen($noteTrim) > 2000) {
+            throw new InvalidArgumentException('Invalid note: must be at most 2000 characters');
+        }
+
+        $tech = trim($technician) !== '' ? trim($technician) : 'Jose (Tech)';
+        $entry = '[' . gmdate('Y-m-d') . " — {$tech}] {$noteTrim}";
+
+        $existing = isset($sop['source_note']) && is_string($sop['source_note']) ? trim($sop['source_note']) : '';
+        $newSourceNote = $existing !== '' ? "{$existing}\n\n{$entry}" : $entry;
+
+        Db::execute('UPDATE `sop` SET source_note = ? WHERE id = ?', [$newSourceNote, $sopId]);
+
+        return self::findById($sopId) ?? [];
+    }
 }

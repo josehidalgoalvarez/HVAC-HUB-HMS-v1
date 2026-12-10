@@ -109,7 +109,7 @@ $resList = dispatchJsonRpc($app, $validToken, [
 ]);
 assertMcp($resList['status'] === 200, '3.1 tools/list returns HTTP 200', $passes, $failures);
 $tools = $resList['body']['result']['tools'] ?? [];
-assertMcp(count($tools) === 35, '3.2 tools/list returns exactly 35 tools (got ' . count($tools) . ')', $passes, $failures);
+assertMcp(count($tools) === 37, '3.2 tools/list returns exactly 37 tools (got ' . count($tools) . ')', $passes, $failures);
 
 $expectedToolNames = [
     'list_tickets',
@@ -147,11 +147,13 @@ $expectedToolNames = [
     'get_sop',
     'list_sop_runs',
     'create_sop_run',
+    'create_draft_sop',
+    'append_sop_note',
 ];
 $toolNames = array_column($tools, 'name');
 sort($expectedToolNames);
 sort($toolNames);
-assertMcp($toolNames === $expectedToolNames, '3.3 All 35 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
+assertMcp($toolNames === $expectedToolNames, '3.3 All 37 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
 
 // 6. Tool Call: get_counts matches canonical schema
 $resCounts = dispatchJsonRpc($app, $validToken, [
@@ -2265,6 +2267,163 @@ try {
         && count($d31_sop) === 1
         && ($res31_badLim['body']['error']['code'] ?? 0) === -32602,
         '31.1 list_sop_runs filters by ticket_id and sop_id, includes deviations_count, rejects limit > 200',
+        $passes, $failures
+    );
+
+    // 32.x - 33.x: SOP build B (create_draft_sop, append_sop_note)
+    $todayUtc = gmdate('Y-m-d');
+    $corrBefore32 = (int) $pdo->query("SELECT COUNT(*) FROM correction")->fetchColumn();
+
+    // 32.1 create_draft_sop creates draft with forced version=1, todo_verify=1, positions 1..n, provenance in source_note
+    $res32_1 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3201, 'method' => 'tools/call',
+        'params' => [
+            'name' => 'create_draft_sop',
+            'arguments' => [
+                'sop_id' => 'sop-mcp-draft-one',
+                'title' => 'DRAFT: Test draft procedure',
+                'version' => 9,
+                'todo_verify' => 0,
+                'required_tools' => ['Pipe cutter'],
+                'compliance_gates' => [['id' => 'g1', 'label' => 'Shut off water']],
+                'weather_exposure' => 'indoor',
+                'two_person' => 1,
+                'steps' => [
+                    ['instruction' => 'Step alpha', 'position' => 99, 'est_minutes' => 5, 'phase' => 'prep'],
+                    ['instruction' => 'Step beta'],
+                ],
+            ],
+        ],
+    ]);
+    $d32_1 = json_decode($res32_1['body']['result']['content'][0]['text'] ?? '{}', true);
+    $expectedHeaderLine = "[{$todayUtc} — Jose (Tech)] Draft created via MCP.";
+    $corrAfter32 = (int) $pdo->query("SELECT COUNT(*) FROM correction")->fetchColumn();
+    assertMcp(
+        $res32_1['status'] === 200
+        && ($d32_1['id'] ?? '') === 'sop-mcp-draft-one'
+        && (int) ($d32_1['version'] ?? 0) === 1
+        && (int) ($d32_1['todo_verify'] ?? 0) === 1
+        && ($d32_1['category'] ?? '') === 'Unassigned [JOSE: confirm]'
+        && ($d32_1['source_note'] ?? '') === $expectedHeaderLine
+        && count($d32_1['steps'] ?? []) === 2
+        && (int) ($d32_1['steps'][0]['position'] ?? 0) === 1
+        && (int) ($d32_1['steps'][1]['position'] ?? 0) === 2
+        && (int) ($d32_1['steps'][0]['todo_verify'] ?? 0) === 1
+        && (int) ($d32_1['steps'][1]['todo_verify'] ?? 0) === 1
+        && $corrAfter32 === $corrBefore32,
+        '32.1 create_draft_sop forces version=1, todo_verify=1, positions 1..n, creation provenance, and writes 0 corrections',
+        $passes, $failures
+    );
+
+    // 32.2 create_draft_sop with caller source_note places creation line first separated by blank line
+    $res32_2 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3202, 'method' => 'tools/call',
+        'params' => [
+            'name' => 'create_draft_sop',
+            'arguments' => [
+                'sop_id' => 'sop-mcp-draft-two',
+                'title' => 'DRAFT: With caller note',
+                'source_note' => 'Voice note Dec 9',
+                'technician' => 'Alice',
+                'steps' => [['instruction' => 'Only step']],
+            ],
+        ],
+    ]);
+    $d32_2 = json_decode($res32_2['body']['result']['content'][0]['text'] ?? '{}', true);
+    assertMcp(
+        $res32_2['status'] === 200
+        && ($d32_2['source_note'] ?? '') === "[{$todayUtc} — Alice] Draft created via MCP.\n\nVoice note Dec 9",
+        '32.2 create_draft_sop prepends creation line before caller source_note',
+        $passes, $failures
+    );
+
+    // 32.3 duplicate sop_id, malformed slug, empty steps, and bad step fail -32602 with no partial write
+    $res32_dup = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3203, 'method' => 'tools/call',
+        'params' => [
+            'name' => 'create_draft_sop',
+            'arguments' => ['sop_id' => 'sop-mcp-draft-one', 'title' => 'Dup', 'steps' => [['instruction' => 'X']]],
+        ],
+    ]);
+    $res32_slug = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3204, 'method' => 'tools/call',
+        'params' => [
+            'name' => 'create_draft_sop',
+            'arguments' => ['sop_id' => 'bad-Slug_1', 'title' => 'Bad', 'steps' => [['instruction' => 'X']]],
+        ],
+    ]);
+    $res32_empty = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3205, 'method' => 'tools/call',
+        'params' => [
+            'name' => 'create_draft_sop',
+            'arguments' => ['sop_id' => 'sop-mcp-empty-steps', 'title' => 'Empty', 'steps' => []],
+        ],
+    ]);
+    $res32_badstep = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3206, 'method' => 'tools/call',
+        'params' => [
+            'name' => 'create_draft_sop',
+            'arguments' => [
+                'sop_id' => 'sop-mcp-atomic-fail',
+                'title' => 'Atomic fail',
+                'steps' => [['instruction' => 'Valid step'], ['instruction' => '']],
+            ],
+        ],
+    ]);
+    $atomicExists = (bool) $pdo->query("SELECT 1 FROM sop WHERE id = 'sop-mcp-atomic-fail'")->fetch();
+    assertMcp(
+        ($res32_dup['body']['error']['code'] ?? 0) === -32602
+        && ($res32_slug['body']['error']['code'] ?? 0) === -32602
+        && ($res32_empty['body']['error']['code'] ?? 0) === -32602
+        && ($res32_badstep['body']['error']['code'] ?? 0) === -32602
+        && !$atomicExists,
+        '32.3 create_draft_sop rejects duplicate slug, malformed slug, empty steps, and bad step (-32602) with no partial write',
+        $passes, $failures
+    );
+
+    // 33.1 append_sop_note appends dated entry to source_note only without bumping version or changing title/steps/todo_verify
+    $res33_1 = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3301, 'method' => 'tools/call',
+        'params' => [
+            'name' => 'append_sop_note',
+            'arguments' => [
+                'sop_id' => 'sop-mcp-draft-one',
+                'note' => '1/2 inch valve was job-specific.',
+            ],
+        ],
+    ]);
+    $d33_1 = json_decode($res33_1['body']['result']['content'][0]['text'] ?? '{}', true);
+    $corrAfter33 = (int) $pdo->query("SELECT COUNT(*) FROM correction")->fetchColumn();
+    assertMcp(
+        $res33_1['status'] === 200
+        && ($d33_1['source_note'] ?? '') === "{$expectedHeaderLine}\n\n[{$todayUtc} — Jose (Tech)] 1/2 inch valve was job-specific."
+        && ($d33_1['title'] ?? '') === 'DRAFT: Test draft procedure'
+        && (int) ($d33_1['version'] ?? 0) === 1
+        && (int) ($d33_1['todo_verify'] ?? 0) === 1
+        && count($d33_1['steps'] ?? []) === 2
+        && $corrAfter33 === $corrBefore32,
+        '33.1 append_sop_note updates source_note only, preserves title/version/steps/todo_verify, and writes 0 corrections',
+        $passes, $failures
+    );
+
+    // 33.2 append_sop_note rejects note > 2000 chars, empty note, and unknown sop_id (-32602)
+    $res33_long = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3302, 'method' => 'tools/call',
+        'params' => ['name' => 'append_sop_note', 'arguments' => ['sop_id' => 'sop-mcp-draft-one', 'note' => str_repeat('a', 2001)]],
+    ]);
+    $res33_empty = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3303, 'method' => 'tools/call',
+        'params' => ['name' => 'append_sop_note', 'arguments' => ['sop_id' => 'sop-mcp-draft-one', 'note' => '   ']],
+    ]);
+    $res33_unk = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3304, 'method' => 'tools/call',
+        'params' => ['name' => 'append_sop_note', 'arguments' => ['sop_id' => 'sop-does-not-exist', 'note' => 'hi']],
+    ]);
+    assertMcp(
+        ($res33_long['body']['error']['code'] ?? 0) === -32602
+        && ($res33_empty['body']['error']['code'] ?? 0) === -32602
+        && ($res33_unk['body']['error']['code'] ?? 0) === -32602,
+        '33.2 append_sop_note rejects >2000 char note, empty note, and unknown sop_id (-32602)',
         $passes, $failures
     );
 

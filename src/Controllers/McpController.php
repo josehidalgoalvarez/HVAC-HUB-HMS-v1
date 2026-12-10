@@ -805,6 +805,65 @@ class McpController
                     'required' => ['sop_id'],
                 ],
             ],
+            [
+                'name' => 'create_draft_sop',
+                'description' => 'Create a new SOP strictly as a draft (forced version 1 and todo_verify = 1 on SOP and all steps).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'sop_id' => ['type' => 'string', 'description' => 'Required unique slug matching ^sop-[a-z0-9-]+$'],
+                        'title' => ['type' => 'string', 'description' => 'Required non-empty SOP title'],
+                        'steps' => [
+                            'type' => 'array',
+                            'description' => 'Required non-empty list of steps (positions assigned 1..n in array order)',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'instruction' => ['type' => 'string'],
+                                    'est_minutes' => ['type' => 'integer'],
+                                    'phase' => ['type' => 'string'],
+                                ],
+                                'required' => ['instruction'],
+                            ],
+                        ],
+                        'category' => ['type' => 'string', 'description' => 'Optional category (default Unassigned [JOSE: confirm])'],
+                        'required_tools' => ['type' => 'array', 'items' => ['type' => 'string']],
+                        'required_parts' => ['type' => 'array', 'items' => ['type' => 'string']],
+                        'access_requirements' => ['type' => 'array', 'items' => ['type' => 'string']],
+                        'compliance_gates' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'id' => ['type' => 'string'],
+                                    'label' => ['type' => 'string'],
+                                    'reference' => ['type' => 'string'],
+                                    'requirement' => ['type' => 'string'],
+                                ],
+                                'required' => ['id', 'label'],
+                            ],
+                        ],
+                        'weather_exposure' => ['type' => 'string', 'description' => 'Optional: indoor, exterior, or exterior_ladder'],
+                        'two_person' => ['type' => 'integer', 'description' => 'Optional: 0 or 1'],
+                        'source_note' => ['type' => 'string', 'description' => 'Optional provenance note appended after creation line'],
+                        'technician' => ['type' => 'string', 'description' => 'Optional technician name (default Jose (Tech))'],
+                    ],
+                    'required' => ['sop_id', 'title', 'steps'],
+                ],
+            ],
+            [
+                'name' => 'append_sop_note',
+                'description' => 'Append a dated note to an existing SOP source_note column only (never edits steps, title, version, or todo_verify).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'sop_id' => ['type' => 'string', 'description' => 'Required existing SOP slug id'],
+                        'note' => ['type' => 'string', 'description' => 'Required non-empty note (max 2000 chars)'],
+                        'technician' => ['type' => 'string', 'description' => 'Optional technician name (default Jose (Tech))'],
+                    ],
+                    'required' => ['sop_id', 'note'],
+                ],
+            ],
         ];
 
         return $this->jsonRpcResult($id, ['tools' => $tools]);
@@ -923,6 +982,12 @@ class McpController
 
             case 'create_sop_run':
                 return $this->toolCreateSopRun($id, $arguments);
+
+            case 'create_draft_sop':
+                return $this->toolCreateDraftSop($id, $arguments);
+
+            case 'append_sop_note':
+                return $this->toolAppendSopNote($id, $arguments);
 
             default:
                 return $this->jsonRpcError($id, -32602, "Unknown tool: {$name}");
@@ -2911,6 +2976,46 @@ class McpController
             return $this->jsonRpcError($id, -32602, $e->getMessage());
         } catch (Throwable $e) {
             return $this->jsonRpcError($id, -32603, 'Failed to create SOP run: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 36: create_draft_sop
+     */
+    private function toolCreateDraftSop(mixed $id, array $args): Response
+    {
+        try {
+            $sop = SOP::createDraft($args);
+            return $this->jsonRpcToolContent($id, $sop);
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            return $this->jsonRpcError($id, -32602, $e->getMessage());
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to create draft SOP: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 37: append_sop_note
+     */
+    private function toolAppendSopNote(mixed $id, array $args): Response
+    {
+        if (!isset($args['sop_id']) || !is_string($args['sop_id']) || trim($args['sop_id']) === '') {
+            return $this->jsonRpcError($id, -32602, 'Missing or invalid required argument: sop_id');
+        }
+        if (!isset($args['note']) || !is_string($args['note'])) {
+            return $this->jsonRpcError($id, -32602, 'Missing or invalid required argument: note');
+        }
+        $technician = isset($args['technician']) && is_string($args['technician']) && trim($args['technician']) !== ''
+            ? trim($args['technician'])
+            : 'Jose (Tech)';
+
+        try {
+            $sop = SOP::appendNote($args['sop_id'], $args['note'], $technician);
+            return $this->jsonRpcToolContent($id, $sop);
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            return $this->jsonRpcError($id, -32602, $e->getMessage());
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to append SOP note: ' . $e->getMessage());
         }
     }
 
