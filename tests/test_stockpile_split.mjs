@@ -1589,5 +1589,38 @@ check('84. Raw notes text remains rendered unchanged in Notes/Context box', () =
   );
 });
 
+check('85. isInstalledPlant excludes stored, donor, stockpileId, stockpile_id, and other-building rows; 1731 fixture counts 3', () => {
+  const matchingPath = path.resolve('utils/stockpileMatching.ts');
+  const matchingSrc = fs.readFileSync(matchingPath, 'utf8');
+  const fnMatch = matchingSrc.match(/export function isInstalledPlant\([\s\S]*?\):\s*boolean\s*\{([\s\S]*?)\n\}/);
+  assert.ok(fnMatch, 'Missing exported isInstalledPlant function in utils/stockpileMatching.ts');
+  const isInstalledPlant = new Function('appliance', 'buildingId', fnMatch[1]);
+
+  assert.equal(isInstalledPlant({ propertyId: 'property-5', status: 'operational', stockpileId: null, stockpile_id: null }, 'property-5'), true);
+  assert.equal(isInstalledPlant({ propertyId: 'property-5', status: 'installed' }, 'property-5'), true);
+  assert.equal(isInstalledPlant({ propertyId: 'property-5', status: 'stored' }, 'property-5'), false);
+  assert.equal(isInstalledPlant({ propertyId: 'property-5', status: 'donor' }, 'property-5'), false);
+  assert.equal(isInstalledPlant({ propertyId: 'property-5', status: 'operational', stockpileId: 13 }, 'property-5'), false);
+  assert.equal(isInstalledPlant({ propertyId: 'property-5', status: 'operational', stockpile_id: 13 }, 'property-5'), false);
+  assert.equal(isInstalledPlant({ propertyId: 'property-2', status: 'operational' }, 'property-5'), false);
+
+  // 1731 Bath Rd fixture: 3 installed plant + 2 donor fridges in stockpile 13 -> 3
+  const fixture1731 = [
+    { id: '1', propertyId: 'property-5', status: 'operational', stockpileId: null },
+    { id: '2', propertyId: 'property-5', status: 'installed', stockpile_id: null },
+    { id: '3', propertyId: 'property-5', status: 'operational' },
+    { id: '21', propertyId: 'property-5', status: 'donor', stockpileId: 13, stockpile_id: 13 },
+    { id: '22', propertyId: 'property-5', status: 'donor', stockpileId: 13, stockpile_id: 13 },
+  ];
+  assert.equal(fixture1731.filter((a) => isInstalledPlant(a, 'property-5')).length, 3);
+});
+
+check('86. StockpileInventoryView.tsx uses isInstalledPlant for installedCount without exceeding 1075 lines', () => {
+  const src = fs.readFileSync(parentPath, 'utf8');
+  assert.ok(src.includes('isInstalledPlant(a, linkedBuildingId)'), 'installedCount must filter using isInstalledPlant(a, linkedBuildingId)');
+  const parentLines = src.split('\n').length - 1;
+  assert.ok(parentLines <= 1075, `Expected parent <= 1075 lines, got ${parentLines}`);
+});
+
 console.log(`\nStockpileSplit Tests: ${passes} Passed, ${failures} Failed`);
 process.exit(failures > 0 ? 1 : 0);

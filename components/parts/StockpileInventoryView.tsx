@@ -19,6 +19,7 @@ import { useFilteredList } from '../../hooks/useFilteredList';
 import { useModalState } from '../../hooks/useModalState';
 import { formatLastChecked } from '../../utils/dateUtils';
 import { parseAllocationText, groupAllocationsByBin } from '../../utils/parseAllocationText';
+import { isInstalledPlant } from '../../utils/stockpileMatching';
 
 interface StockpileInventoryViewProps {
   stockpileId: number | string;
@@ -574,9 +575,7 @@ export const StockpileInventoryView: React.FC<StockpileInventoryViewProps> = ({
           stockpile?.building_name ||
           properties.find((p) => String(p.id) === String(linkedBuildingId))?.name ||
           'View building';
-        const installedCount = appliances.filter(
-          (a) => String(a.propertyId) === String(linkedBuildingId)
-        ).length;
+        const installedCount = appliances.filter((a) => isInstalledPlant(a, linkedBuildingId)).length;
         const label =
           resolvedName === 'View building'
             ? `View building · ${installedCount} ${installedCount === 1 ? 'appliance' : 'appliances'}`

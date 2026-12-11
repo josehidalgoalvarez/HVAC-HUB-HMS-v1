@@ -100,3 +100,23 @@ export function resolveBuildingStockpile(
     targetStockpileId: matchedStockpile ? matchedStockpile.id : null,
   };
 }
+
+/**
+ * Returns true only when an appliance belongs to the given building AND is not in storage
+ * (not status 'stored' or 'donor', and neither stockpileId nor stockpile_id is non-null).
+ */
+export function isInstalledPlant(
+  appliance: {
+    propertyId?: string | number | null;
+    status?: string;
+    stockpileId?: number | string | null;
+    stockpile_id?: number | string | null;
+  },
+  buildingId: string | number
+): boolean {
+  if (String(appliance.propertyId) !== String(buildingId)) return false;
+  if (appliance.status === 'stored' || appliance.status === 'donor') return false;
+  if (appliance.stockpileId !== null && appliance.stockpileId !== undefined) return false;
+  if (appliance.stockpile_id !== null && appliance.stockpile_id !== undefined) return false;
+  return true;
+}
