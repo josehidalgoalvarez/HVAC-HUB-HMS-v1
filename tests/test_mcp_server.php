@@ -2490,6 +2490,51 @@ try {
         $passes, $failures
     );
 
+    // 34.3 REST DELETE /api/run-sheets/{id}/blocks/{blockId} (Option A: model guard + reason pass-through)
+    $factory34 = new ServerRequestFactory();
+    $restCompReq = $factory34->createServerRequest('DELETE', "/api/run-sheets/{$sheetId34}/blocks/{$blockCompleted34}")
+        ->withHeader('Authorization', 'Bearer ' . $validToken);
+    $restCompRes = $app->handle($restCompReq);
+    $corrAfterRestComp = (int) $pdo->query("SELECT COUNT(*) FROM correction")->fetchColumn();
+    $compStillThere = (bool) $pdo->query("SELECT 1 FROM run_sheet_block WHERE id = {$blockCompleted34}")->fetch();
+    assertMcp(
+        $restCompRes->getStatusCode() === 400 && $corrAfterRestComp === $corrAfterOk34 && $compStillThere,
+        '34.3a REST DELETE on completed block returns HTTP 400 with no write and block preserved',
+        $passes, $failures
+    );
+
+    $pdo->exec("INSERT INTO run_sheet_block (run_sheet_id, title, sort_order, status) VALUES ({$sheetId34}, 'REST pending with reason', 5, 'pending')");
+    $blockRestReason34 = (int) $pdo->lastInsertId();
+    $restReasonReq = $factory34->createServerRequest('DELETE', "/api/run-sheets/{$sheetId34}/blocks/{$blockRestReason34}")
+        ->withHeader('Authorization', 'Bearer ' . $validToken)
+        ->withHeader('Content-Type', 'application/json')
+        ->withParsedBody(['reason' => 'REST custom reason text']);
+    $restReasonRes = $app->handle($restReasonReq);
+    $restReasonAudit = $pdo->query("SELECT reason FROM correction WHERE entity_type = 'run_sheet_block' AND entity_id = {$blockRestReason34} ORDER BY id DESC LIMIT 1")->fetchColumn();
+    $restReasonGone = !$pdo->query("SELECT 1 FROM run_sheet_block WHERE id = {$blockRestReason34}")->fetch();
+    assertMcp(
+        $restReasonRes->getStatusCode() === 200
+        && $restReasonGone
+        && $restReasonAudit === 'REST custom reason text',
+        '34.3b REST DELETE on pending block with supplied reason returns HTTP 200, deletes block, and records supplied reason',
+        $passes, $failures
+    );
+
+    $pdo->exec("INSERT INTO run_sheet_block (run_sheet_id, title, sort_order, status) VALUES ({$sheetId34}, 'REST pending default reason', 6, 'pending')");
+    $blockRestDef34 = (int) $pdo->lastInsertId();
+    $restDefReq = $factory34->createServerRequest('DELETE', "/api/run-sheets/{$sheetId34}/blocks/{$blockRestDef34}")
+        ->withHeader('Authorization', 'Bearer ' . $validToken);
+    $restDefRes = $app->handle($restDefReq);
+    $restDefAudit = $pdo->query("SELECT reason FROM correction WHERE entity_type = 'run_sheet_block' AND entity_id = {$blockRestDef34} ORDER BY id DESC LIMIT 1")->fetchColumn();
+    $restDefGone = !$pdo->query("SELECT 1 FROM run_sheet_block WHERE id = {$blockRestDef34}")->fetch();
+    assertMcp(
+        $restDefRes->getStatusCode() === 200
+        && $restDefGone
+        && $restDefAudit === "Removed block from run sheet #{$sheetId34}",
+        '34.3c REST DELETE on pending block without reason returns HTTP 200 and records model default reason',
+        $passes, $failures
+    );
+
 } finally {
     $pdo->rollBack();
 }

@@ -229,6 +229,12 @@ class RunSheetBlock
             return false;
         }
 
+        if (($existing['status'] ?? '') !== 'pending') {
+            throw new \RuntimeException(
+                "Cannot delete block #{$id} with status '{$existing['status']}': only pending blocks can be deleted"
+            );
+        }
+
         Correction::record(
             'run_sheet_block',
             (int) $id,

@@ -130,13 +130,19 @@ class RunSheetController extends BaseController
         }
 
         $userId = $this->userId($request);
+        $body = $request->getParsedBody();
+        $reason = (is_array($body) && isset($body['reason']) && is_string($body['reason']) && trim($body['reason']) !== '')
+            ? trim($body['reason'])
+            : null;
 
         try {
-            $deleted = RunSheetBlock::delete($blockId, $userId);
+            $deleted = RunSheetBlock::delete($blockId, $userId, $reason);
             if (!$deleted) {
                 return $this->fail('not_found', "Block #{$blockId} not found", 404);
             }
             return $this->respond(['deleted' => true, 'id' => (int) $blockId]);
+        } catch (\RuntimeException $e) {
+            return $this->fail('cannot_delete_non_pending', $e->getMessage(), 400);
         } catch (Throwable) {
             return $this->fail('server_error', 'Failed to delete block', 500);
         }

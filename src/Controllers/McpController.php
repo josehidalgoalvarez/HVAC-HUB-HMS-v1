@@ -3035,7 +3035,7 @@ class McpController
     }
 
     /**
-     * Tool 38: delete_run_sheet_block (Option B: pending-only guard in MCP handler)
+     * Tool 38: delete_run_sheet_block
      */
     private function toolDeleteRunSheetBlock(mixed $id, array $args, Request $request): Response
     {
@@ -3052,14 +3052,6 @@ class McpController
         $existing = RunSheetBlock::findById($blockId);
         if (!$existing) {
             return $this->jsonRpcError($id, -32602, "Unknown block_id: #{$blockId}");
-        }
-
-        if (($existing['status'] ?? '') !== 'pending') {
-            return $this->jsonRpcError(
-                $id,
-                -32602,
-                "Cannot delete block #{$blockId} with status '{$existing['status']}': only pending blocks can be deleted"
-            );
         }
 
         $userId = $request->getAttribute('user_id');
