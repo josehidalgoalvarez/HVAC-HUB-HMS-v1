@@ -109,7 +109,7 @@ $resList = dispatchJsonRpc($app, $validToken, [
 ]);
 assertMcp($resList['status'] === 200, '3.1 tools/list returns HTTP 200', $passes, $failures);
 $tools = $resList['body']['result']['tools'] ?? [];
-assertMcp(count($tools) === 38, '3.2 tools/list returns exactly 38 tools (got ' . count($tools) . ')', $passes, $failures);
+assertMcp(count($tools) === 42, '3.2 tools/list returns exactly 42 tools (got ' . count($tools) . ')', $passes, $failures);
 
 $expectedToolNames = [
     'list_tickets',
@@ -150,11 +150,15 @@ $expectedToolNames = [
     'create_sop_run',
     'create_draft_sop',
     'append_sop_note',
+    'list_suppliers',
+    'get_supplier',
+    'add_supplier',
+    'update_supplier',
 ];
 $toolNames = array_column($tools, 'name');
 sort($expectedToolNames);
 sort($toolNames);
-assertMcp($toolNames === $expectedToolNames, '3.3 All 38 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
+assertMcp($toolNames === $expectedToolNames, '3.3 All 42 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
 
 // 6. Tool Call: get_counts matches canonical schema
 $resCounts = dispatchJsonRpc($app, $validToken, [
@@ -2532,6 +2536,106 @@ try {
         && $restDefGone
         && $restDefAudit === "Removed block from run sheet #{$sheetId34}",
         '34.3c REST DELETE on pending block without reason returns HTTP 200 and records model default reason',
+        $passes, $failures
+    );
+
+    // 35.x supplier tools (list_suppliers, get_supplier, add_supplier, update_supplier)
+    $pdo->exec("INSERT INTO supplier (name, phone, address, hours) VALUES ('Noble Trade (Kingston)', '613-384-9436', '1343 Midland Ave, Kingston', 'Mon-Fri 6:30am-5:00pm')");
+    $nobleId35 = (int) $pdo->lastInsertId();
+
+    // 35.1 list_suppliers returns seeded rows with supplied_parts_count and q filter
+    $r35_list = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 3501, 'method' => 'tools/call', 'params' => ['name' => 'list_suppliers', 'arguments' => new stdClass()]]);
+    $d35_list = json_decode($r35_list['body']['result']['content'][0]['text'] ?? '[]', true);
+    $r35_q = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 3502, 'method' => 'tools/call', 'params' => ['name' => 'list_suppliers', 'arguments' => ['q' => 'noble']]]);
+    $d35_q = json_decode($r35_q['body']['result']['content'][0]['text'] ?? '[]', true);
+    assertMcp(
+        $r35_list['status'] === 200
+        && count($d35_list) >= 1
+        && array_key_exists('supplied_parts_count', $d35_list[0] ?? [])
+        && count($d35_q) === 1
+        && ($d35_q[0]['name'] ?? '') === 'Noble Trade (Kingston)',
+        '35.1 list_suppliers returns rows with supplied_parts_count and filters by q case-insensitively',
+        $passes, $failures
+    );
+
+    // 35.2 get_supplier returns one row with supplied_parts_count; unknown id -> -32602
+    $r35_get = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 3503, 'method' => 'tools/call', 'params' => ['name' => 'get_supplier', 'arguments' => ['id' => $nobleId35]]]);
+    $d35_get = json_decode($r35_get['body']['result']['content'][0]['text'] ?? '{}', true);
+    $r35_getBad = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 3504, 'method' => 'tools/call', 'params' => ['name' => 'get_supplier', 'arguments' => ['id' => 999999]]]);
+    assertMcp(
+        $r35_get['status'] === 200
+        && (int) ($d35_get['id'] ?? 0) === $nobleId35
+        && array_key_exists('supplied_parts_count', $d35_get)
+        && ($r35_getBad['body']['error']['code'] ?? 0) === -32602,
+        '35.2 get_supplier returns row with supplied_parts_count and rejects unknown id (-32602)',
+        $passes, $failures
+    );
+
+    // 35.3 add_supplier creates supplier +1 Correction; rejects case-variant duplicate naming existing id and empty name
+    $corrBefore35 = (int) $pdo->query("SELECT COUNT(*) FROM correction")->fetchColumn();
+    $r35_add = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3505, 'method' => 'tools/call',
+        'params' => ['name' => 'add_supplier', 'arguments' => ['name' => 'Wolseley Kingston', 'phone' => '613-555-0100', 'reason' => 'New vendor']],
+    ]);
+    $d35_add = json_decode($r35_add['body']['result']['content'][0]['text'] ?? '{}', true);
+    $newSupId35 = (int) ($d35_add['id'] ?? 0);
+    $corrAfterAdd35 = (int) $pdo->query("SELECT COUNT(*) FROM correction")->fetchColumn();
+
+    $r35_dupCase = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3506, 'method' => 'tools/call',
+        'params' => ['name' => 'add_supplier', 'arguments' => ['name' => 'noble trade (kingston)']],
+    ]);
+    $r35_empty = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3507, 'method' => 'tools/call',
+        'params' => ['name' => 'add_supplier', 'arguments' => ['name' => '   ']],
+    ]);
+    $corrAfterAddRej35 = (int) $pdo->query("SELECT COUNT(*) FROM correction")->fetchColumn();
+    assertMcp(
+        $r35_add['status'] === 200
+        && $newSupId35 > 0
+        && ($d35_add['name'] ?? '') === 'Wolseley Kingston'
+        && $corrAfterAdd35 === $corrBefore35 + 1
+        && ($r35_dupCase['body']['error']['code'] ?? 0) === -32602
+        && str_contains($r35_dupCase['body']['error']['message'] ?? '', (string) $nobleId35)
+        && ($r35_empty['body']['error']['code'] ?? 0) === -32602
+        && $corrAfterAddRej35 === $corrAfterAdd35,
+        '35.3 add_supplier writes +1 Correction, rejects case-variant duplicate naming existing id, and rejects empty name',
+        $passes, $failures
+    );
+
+    // 35.4 update_supplier writes 1 Correction per changed field (skipping unchanged), rejects bad inputs
+    $r35_upd = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3508, 'method' => 'tools/call',
+        'params' => ['name' => 'update_supplier', 'arguments' => [
+            'id' => $newSupId35,
+            'phone' => '613-555-0100', // unchanged!
+            'address' => '999 Bath Rd',
+            'hours' => 'Mon-Fri 7-4',
+            'reason' => 'Verified branch address',
+        ]],
+    ]);
+    $d35_upd = json_decode($r35_upd['body']['result']['content'][0]['text'] ?? '{}', true);
+    $corrAfterUpd35 = (int) $pdo->query("SELECT COUNT(*) FROM correction")->fetchColumn();
+    $updAuditReason35 = $pdo->query("SELECT reason FROM correction WHERE entity_type = 'supplier' AND entity_id = {$newSupId35} AND field_name = 'address' ORDER BY id DESC LIMIT 1")->fetchColumn();
+
+    $r35_updUnk = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 3509, 'method' => 'tools/call', 'params' => ['name' => 'update_supplier', 'arguments' => ['id' => 999999, 'phone' => '1', 'reason' => 'x']]]);
+    $r35_updNoReason = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 3510, 'method' => 'tools/call', 'params' => ['name' => 'update_supplier', 'arguments' => ['id' => $newSupId35, 'phone' => '2']]]);
+    $r35_updNoField = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 3511, 'method' => 'tools/call', 'params' => ['name' => 'update_supplier', 'arguments' => ['id' => $newSupId35, 'reason' => 'nothing']]]);
+    $r35_updEmptyName = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 3512, 'method' => 'tools/call', 'params' => ['name' => 'update_supplier', 'arguments' => ['id' => $newSupId35, 'name' => '', 'reason' => 'bad']]]);
+    $r35_updCollision = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 3513, 'method' => 'tools/call', 'params' => ['name' => 'update_supplier', 'arguments' => ['id' => $newSupId35, 'name' => 'noble trade (kingston)', 'reason' => 'collide']]]);
+    $corrAfterUpdRej35 = (int) $pdo->query("SELECT COUNT(*) FROM correction")->fetchColumn();
+    assertMcp(
+        $r35_upd['status'] === 200
+        && ($d35_upd['address'] ?? '') === '999 Bath Rd'
+        && $corrAfterUpd35 === $corrAfterAdd35 + 2 // address + hours only; phone unchanged
+        && $updAuditReason35 === 'Verified branch address'
+        && ($r35_updUnk['body']['error']['code'] ?? 0) === -32602
+        && ($r35_updNoReason['body']['error']['code'] ?? 0) === -32602
+        && ($r35_updNoField['body']['error']['code'] ?? 0) === -32602
+        && ($r35_updEmptyName['body']['error']['code'] ?? 0) === -32602
+        && ($r35_updCollision['body']['error']['code'] ?? 0) === -32602
+        && $corrAfterUpdRej35 === $corrAfterUpd35,
+        '35.4 update_supplier writes 1 Correction per changed field with reason, skips unchanged, rejects bad inputs (-32602)',
         $passes, $failures
     );
 

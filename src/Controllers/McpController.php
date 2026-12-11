@@ -6,12 +6,14 @@ namespace App\Controllers;
 
 use App\Auth;
 use App\Db;
+use App\Models\Correction;
 use App\Models\Equipment;
 use App\Models\Part;
 use App\Models\RunSheet;
 use App\Models\RunSheetBlock;
 use App\Models\SOP;
 use App\Models\Stockpile;
+use App\Models\Supplier;
 use App\Models\Ticket;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -876,6 +878,64 @@ class McpController
                     'required' => ['block_id', 'reason'],
                 ],
             ],
+            [
+                'name' => 'list_suppliers',
+                'description' => 'List suppliers ordered by name with full fields and supplied_parts_count (optional q name filter).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'q' => ['type' => 'string', 'description' => 'Optional case-insensitive substring filter on supplier name'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'get_supplier',
+                'description' => 'Get a single supplier by id with full fields and supplied_parts_count.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'id' => ['type' => 'integer', 'description' => 'Required existing supplier id'],
+                    ],
+                    'required' => ['id'],
+                ],
+            ],
+            [
+                'name' => 'add_supplier',
+                'description' => 'Create a new supplier (guards case-insensitive duplicate name) and write an audit row.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'name' => ['type' => 'string', 'description' => 'Required non-empty unique supplier name'],
+                        'contact_name' => ['type' => 'string'],
+                        'phone' => ['type' => 'string'],
+                        'email' => ['type' => 'string'],
+                        'address' => ['type' => 'string'],
+                        'hours' => ['type' => 'string'],
+                        'account_number' => ['type' => 'string'],
+                        'reason' => ['type' => 'string', 'description' => 'Optional audit reason'],
+                    ],
+                    'required' => ['name'],
+                ],
+            ],
+            [
+                'name' => 'update_supplier',
+                'description' => 'Update supplied fields on an existing supplier and write one audit row per changed field.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'id' => ['type' => 'integer', 'description' => 'Required existing supplier id'],
+                        'name' => ['type' => 'string'],
+                        'contact_name' => ['type' => 'string'],
+                        'phone' => ['type' => 'string'],
+                        'email' => ['type' => 'string'],
+                        'address' => ['type' => 'string'],
+                        'hours' => ['type' => 'string'],
+                        'account_number' => ['type' => 'string'],
+                        'reason' => ['type' => 'string', 'description' => 'Required non-empty audit reason'],
+                    ],
+                    'required' => ['id', 'reason'],
+                ],
+            ],
         ];
 
         return $this->jsonRpcResult($id, ['tools' => $tools]);
@@ -1003,6 +1063,18 @@ class McpController
 
             case 'delete_run_sheet_block':
                 return $this->toolDeleteRunSheetBlock($id, $arguments, $request);
+
+            case 'list_suppliers':
+                return $this->toolListSuppliers($id, $arguments);
+
+            case 'get_supplier':
+                return $this->toolGetSupplier($id, $arguments);
+
+            case 'add_supplier':
+                return $this->toolAddSupplier($id, $arguments, $request);
+
+            case 'update_supplier':
+                return $this->toolUpdateSupplier($id, $arguments, $request);
 
             default:
                 return $this->jsonRpcError($id, -32602, "Unknown tool: {$name}");
@@ -3072,6 +3144,213 @@ class McpController
         } catch (Throwable $e) {
             return $this->jsonRpcError($id, -32603, 'Failed to delete run sheet block: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Tool 39: list_suppliers
+     */
+    private function toolListSuppliers(mixed $id, array $args): Response
+    {
+        $q = null;
+        if (array_key_exists('q', $args) && $args['q'] !== null) {
+            if (!is_string($args['q'])) {
+                return $this->jsonRpcError($id, -32602, 'Invalid q: must be a string');
+            }
+            $qTrim = trim($args['q']);
+            if ($qTrim !== '') {
+                $q = $qTrim;
+            }
+        }
+
+        try {
+            $rows = Supplier::findAll();
+            if ($q !== null) {
+                $rows = array_values(array_filter($rows, static function (array $row) use ($q): bool {
+                    return mb_stripos((string) ($row['name'] ?? ''), $q) !== false;
+                }));
+            }
+            return $this->jsonRpcToolContent($id, $rows);
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to list suppliers: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 40: get_supplier
+     */
+    private function toolGetSupplier(mixed $id, array $args): Response
+    {
+        if (!isset($args['id']) || !is_int($args['id']) || $args['id'] <= 0) {
+            return $this->jsonRpcError($id, -32602, 'Missing or invalid required argument: id (must be a positive integer)');
+        }
+        $supplierId = $args['id'];
+
+        try {
+            $row = Supplier::findById($supplierId);
+            if ($row === null) {
+                return $this->jsonRpcError($id, -32602, "Unknown supplier id: #{$supplierId}");
+            }
+            $cntRow = Db::fetchOne('SELECT COUNT(*) AS cnt FROM part WHERE preferred_supplier_id = ?', [$supplierId]);
+            $row['supplied_parts_count'] = (int) ($cntRow['cnt'] ?? 0);
+            return $this->jsonRpcToolContent($id, $row);
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to get supplier: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 41: add_supplier
+     */
+    private function toolAddSupplier(mixed $id, array $args, Request $request): Response
+    {
+        if (!isset($args['name']) || !is_string($args['name']) || trim($args['name']) === '') {
+            return $this->jsonRpcError($id, -32602, 'Missing or invalid required argument: name (must be a non-empty string)');
+        }
+        $name = trim($args['name']);
+
+        $existing = Db::fetchOne(
+            'SELECT id, name FROM supplier WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) LIMIT 1',
+            [$name]
+        );
+        if ($existing !== null) {
+            return $this->jsonRpcError(
+                $id,
+                -32602,
+                "Duplicate supplier name '{$name}': already exists as supplier #{$existing['id']} ({$existing['name']})"
+            );
+        }
+
+        $optionalFields = ['contact_name', 'phone', 'email', 'address', 'hours', 'account_number'];
+        $createData = ['name' => $name];
+        foreach ($optionalFields as $field) {
+            if (array_key_exists($field, $args)) {
+                if ($args[$field] !== null && !is_string($args[$field])) {
+                    return $this->jsonRpcError($id, -32602, "Invalid {$field}: must be a string or null");
+                }
+                $createData[$field] = $args[$field];
+            }
+        }
+
+        $reason = null;
+        if (array_key_exists('reason', $args) && $args['reason'] !== null) {
+            if (!is_string($args['reason'])) {
+                return $this->jsonRpcError($id, -32602, 'Invalid reason: must be a string');
+            }
+            $rTrim = trim($args['reason']);
+            $reason = $rTrim !== '' ? $rTrim : null;
+        }
+
+        try {
+            $created = Supplier::create($createData);
+        } catch (\RuntimeException $e) {
+            return $this->jsonRpcError($id, -32602, $e->getMessage());
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to create supplier: ' . $e->getMessage());
+        }
+
+        $userId = $request->getAttribute('user_id');
+        try {
+            Correction::record(
+                'supplier',
+                (int) $created['id'],
+                'name',
+                null,
+                (string) $created['name'],
+                $userId ? (int) $userId : null,
+                $reason
+            );
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Supplier created but audit failed: ' . $e->getMessage());
+        }
+
+        return $this->jsonRpcToolContent($id, $created);
+    }
+
+    /**
+     * Tool 42: update_supplier
+     */
+    private function toolUpdateSupplier(mixed $id, array $args, Request $request): Response
+    {
+        if (!isset($args['id']) || !is_int($args['id']) || $args['id'] <= 0) {
+            return $this->jsonRpcError($id, -32602, 'Missing or invalid required argument: id (must be a positive integer)');
+        }
+        $supplierId = $args['id'];
+
+        if (!isset($args['reason']) || !is_string($args['reason']) || trim($args['reason']) === '') {
+            return $this->jsonRpcError($id, -32602, 'Missing or invalid required argument: reason (must be a non-empty string)');
+        }
+        $reason = trim($args['reason']);
+
+        $current = Supplier::findById($supplierId);
+        if ($current === null) {
+            return $this->jsonRpcError($id, -32602, "Unknown supplier id: #{$supplierId}");
+        }
+
+        $fields = ['name', 'contact_name', 'phone', 'email', 'address', 'hours', 'account_number'];
+        $updateData = [];
+        foreach ($fields as $field) {
+            if (array_key_exists($field, $args)) {
+                if ($field === 'name') {
+                    if (!is_string($args['name']) || trim($args['name']) === '') {
+                        return $this->jsonRpcError($id, -32602, 'Invalid name: must be a non-empty string');
+                    }
+                    $updateData['name'] = trim($args['name']);
+                } else {
+                    if ($args[$field] !== null && !is_string($args[$field])) {
+                        return $this->jsonRpcError($id, -32602, "Invalid {$field}: must be a string or null");
+                    }
+                    $updateData[$field] = $args[$field];
+                }
+            }
+        }
+
+        if (empty($updateData)) {
+            return $this->jsonRpcError($id, -32602, 'No supplier fields supplied to update');
+        }
+
+        if (array_key_exists('name', $updateData)) {
+            $collision = Db::fetchOne(
+                'SELECT id, name FROM supplier WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND id != ? LIMIT 1',
+                [$updateData['name'], $supplierId]
+            );
+            if ($collision !== null) {
+                return $this->jsonRpcError(
+                    $id,
+                    -32602,
+                    "Duplicate supplier name '{$updateData['name']}': already held by supplier #{$collision['id']} ({$collision['name']})"
+                );
+            }
+        }
+
+        try {
+            $updated = Supplier::update($supplierId, $updateData);
+        } catch (\RuntimeException $e) {
+            return $this->jsonRpcError($id, -32602, $e->getMessage());
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to update supplier: ' . $e->getMessage());
+        }
+
+        $userId = $request->getAttribute('user_id');
+        try {
+            foreach ($updateData as $field => $newVal) {
+                $oldVal = $current[$field] ?? null;
+                if (((string) ($oldVal ?? '')) !== ((string) ($newVal ?? ''))) {
+                    Correction::record(
+                        'supplier',
+                        $supplierId,
+                        $field,
+                        $oldVal !== null ? (string) $oldVal : null,
+                        $newVal !== null ? (string) $newVal : null,
+                        $userId ? (int) $userId : null,
+                        $reason
+                    );
+                }
+            }
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Supplier updated but audit failed: ' . $e->getMessage());
+        }
+
+        return $this->jsonRpcToolContent($id, $updated);
     }
 
     private function jsonRpcToolContent(mixed $id, mixed $data): Response
