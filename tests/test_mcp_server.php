@@ -109,7 +109,7 @@ $resList = dispatchJsonRpc($app, $validToken, [
 ]);
 assertMcp($resList['status'] === 200, '3.1 tools/list returns HTTP 200', $passes, $failures);
 $tools = $resList['body']['result']['tools'] ?? [];
-assertMcp(count($tools) === 37, '3.2 tools/list returns exactly 37 tools (got ' . count($tools) . ')', $passes, $failures);
+assertMcp(count($tools) === 38, '3.2 tools/list returns exactly 38 tools (got ' . count($tools) . ')', $passes, $failures);
 
 $expectedToolNames = [
     'list_tickets',
@@ -132,6 +132,7 @@ $expectedToolNames = [
     'add_run_sheet_block',
     'update_run_sheet_block',
     'move_run_sheet_block',
+    'delete_run_sheet_block',
     'update_ticket',
     'update_unit',
     'list_buy_list',
@@ -153,7 +154,7 @@ $expectedToolNames = [
 $toolNames = array_column($tools, 'name');
 sort($expectedToolNames);
 sort($toolNames);
-assertMcp($toolNames === $expectedToolNames, '3.3 All 37 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
+assertMcp($toolNames === $expectedToolNames, '3.3 All 38 expected tool names match exactly: ' . implode(', ', $expectedToolNames), $passes, $failures);
 
 // 6. Tool Call: get_counts matches canonical schema
 $resCounts = dispatchJsonRpc($app, $validToken, [
@@ -2424,6 +2425,68 @@ try {
         && ($res33_empty['body']['error']['code'] ?? 0) === -32602
         && ($res33_unk['body']['error']['code'] ?? 0) === -32602,
         '33.2 append_sop_note rejects >2000 char note, empty note, and unknown sop_id (-32602)',
+        $passes, $failures
+    );
+
+    // 34.x delete_run_sheet_block (pending only, reason required, Correction +1, linked ticket untouched)
+    $pdo->exec("INSERT INTO run_sheet (tech_id, title, run_date, status) VALUES (1, 'Delete Block Test Sheet', '2026-12-11', 'draft')");
+    $sheetId34 = (int) $pdo->lastInsertId();
+    $pdo->exec("INSERT INTO ticket (title, wo_number, status, priority, building_id, unit_id) VALUES ('Linked Ticket 34', 'WO-34001', 'open', 'medium', 1, 1)");
+    $ticketId34 = (int) $pdo->lastInsertId();
+
+    $pdo->exec("INSERT INTO run_sheet_block (run_sheet_id, ticket_id, title, sort_order, status) VALUES ({$sheetId34}, {$ticketId34}, 'Pending block to delete', 1, 'pending')");
+    $blockPending34 = (int) $pdo->lastInsertId();
+    $pdo->exec("INSERT INTO run_sheet_block (run_sheet_id, title, sort_order, status) VALUES ({$sheetId34}, 'Completed block', 2, 'completed')");
+    $blockCompleted34 = (int) $pdo->lastInsertId();
+    $pdo->exec("INSERT INTO run_sheet_block (run_sheet_id, title, sort_order, status) VALUES ({$sheetId34}, 'In-progress block', 3, 'in_progress')");
+    $blockInProg34 = (int) $pdo->lastInsertId();
+    $pdo->exec("INSERT INTO run_sheet_block (run_sheet_id, title, sort_order, status) VALUES ({$sheetId34}, 'Skipped block', 4, 'skipped')");
+    $blockSkipped34 = (int) $pdo->lastInsertId();
+
+    // 34.1 Rejects unknown block, completed/in_progress/skipped blocks, missing/empty reason (-32602, no write)
+    $corrBefore34 = (int) $pdo->query("SELECT COUNT(*) FROM correction")->fetchColumn();
+    $r34_unk = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 3401, 'method' => 'tools/call', 'params' => ['name' => 'delete_run_sheet_block', 'arguments' => ['block_id' => 999999, 'reason' => 'No such block']]]);
+    $r34_comp = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 3402, 'method' => 'tools/call', 'params' => ['name' => 'delete_run_sheet_block', 'arguments' => ['block_id' => $blockCompleted34, 'reason' => 'Try delete']]]);
+    $r34_inp = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 3403, 'method' => 'tools/call', 'params' => ['name' => 'delete_run_sheet_block', 'arguments' => ['block_id' => $blockInProg34, 'reason' => 'Try delete']]]);
+    $r34_skip = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 3404, 'method' => 'tools/call', 'params' => ['name' => 'delete_run_sheet_block', 'arguments' => ['block_id' => $blockSkipped34, 'reason' => 'Try delete']]]);
+    $r34_noReason = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 3405, 'method' => 'tools/call', 'params' => ['name' => 'delete_run_sheet_block', 'arguments' => ['block_id' => $blockPending34]]]);
+    $r34_emptyReason = dispatchJsonRpc($app, $validToken, ['jsonrpc' => '2.0', 'id' => 3406, 'method' => 'tools/call', 'params' => ['name' => 'delete_run_sheet_block', 'arguments' => ['block_id' => $blockPending34, 'reason' => '   ']]]);
+    $corrAfterRej34 = (int) $pdo->query("SELECT COUNT(*) FROM correction")->fetchColumn();
+    $blocksCountRej34 = (int) $pdo->query("SELECT COUNT(*) FROM run_sheet_block WHERE run_sheet_id = {$sheetId34}")->fetchColumn();
+    assertMcp(
+        ($r34_unk['body']['error']['code'] ?? 0) === -32602
+        && ($r34_comp['body']['error']['code'] ?? 0) === -32602
+        && ($r34_inp['body']['error']['code'] ?? 0) === -32602
+        && ($r34_skip['body']['error']['code'] ?? 0) === -32602
+        && ($r34_noReason['body']['error']['code'] ?? 0) === -32602
+        && ($r34_emptyReason['body']['error']['code'] ?? 0) === -32602
+        && $corrAfterRej34 === $corrBefore34
+        && $blocksCountRej34 === 4,
+        '34.1 delete_run_sheet_block rejects unknown block, non-pending blocks (completed/in_progress/skipped), and missing/empty reason (-32602, no write)',
+        $passes, $failures
+    );
+
+    // 34.2 Deletes pending block, returns pre-delete payload, writes +1 Correction, leaves linked ticket untouched
+    $r34_ok = dispatchJsonRpc($app, $validToken, [
+        'jsonrpc' => '2.0', 'id' => 3407, 'method' => 'tools/call',
+        'params' => ['name' => 'delete_run_sheet_block', 'arguments' => ['block_id' => $blockPending34, 'reason' => '3rd coat already sufficient']],
+    ]);
+    $d34_ok = json_decode($r34_ok['body']['result']['content'][0]['text'] ?? '{}', true);
+    $corrAfterOk34 = (int) $pdo->query("SELECT COUNT(*) FROM correction")->fetchColumn();
+    $blockGone34 = $pdo->query("SELECT 1 FROM run_sheet_block WHERE id = {$blockPending34}")->fetch();
+    $ticketRow34 = $pdo->query("SELECT title, wo_number, status FROM ticket WHERE id = {$ticketId34}")->fetch(PDO::FETCH_ASSOC);
+    assertMcp(
+        $r34_ok['status'] === 200
+        && ($d34_ok['deleted'] ?? false) === true
+        && (int) ($d34_ok['block_id'] ?? 0) === $blockPending34
+        && (int) ($d34_ok['run_sheet_id'] ?? 0) === $sheetId34
+        && ($d34_ok['title'] ?? '') === 'Pending block to delete'
+        && ($d34_ok['status'] ?? '') === 'pending'
+        && !$blockGone34
+        && $corrAfterOk34 === $corrBefore34 + 1
+        && ($ticketRow34['status'] ?? '') === 'open'
+        && ($ticketRow34['wo_number'] ?? '') === 'WO-34001',
+        '34.2 delete_run_sheet_block removes pending block, writes +1 Correction, returns pre-delete payload, leaves linked ticket untouched',
         $passes, $failures
     );
 

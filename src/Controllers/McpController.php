@@ -864,6 +864,18 @@ class McpController
                     'required' => ['sop_id', 'note'],
                 ],
             ],
+            [
+                'name' => 'delete_run_sheet_block',
+                'description' => 'Delete a pending run sheet block. Completed work is never deleted. Permanent hard delete with no restore path; the audit row is the only record left.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'block_id' => ['type' => 'integer', 'description' => 'Required existing run_sheet_block id'],
+                        'reason' => ['type' => 'string', 'description' => 'Required non-empty reason (recorded in audit trail)'],
+                    ],
+                    'required' => ['block_id', 'reason'],
+                ],
+            ],
         ];
 
         return $this->jsonRpcResult($id, ['tools' => $tools]);
@@ -988,6 +1000,9 @@ class McpController
 
             case 'append_sop_note':
                 return $this->toolAppendSopNote($id, $arguments);
+
+            case 'delete_run_sheet_block':
+                return $this->toolDeleteRunSheetBlock($id, $arguments, $request);
 
             default:
                 return $this->jsonRpcError($id, -32602, "Unknown tool: {$name}");
@@ -3016,6 +3031,54 @@ class McpController
             return $this->jsonRpcError($id, -32602, $e->getMessage());
         } catch (Throwable $e) {
             return $this->jsonRpcError($id, -32603, 'Failed to append SOP note: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Tool 38: delete_run_sheet_block (Option B: pending-only guard in MCP handler)
+     */
+    private function toolDeleteRunSheetBlock(mixed $id, array $args, Request $request): Response
+    {
+        if (!isset($args['block_id']) || !is_int($args['block_id']) || $args['block_id'] <= 0) {
+            return $this->jsonRpcError($id, -32602, 'Missing or invalid required argument: block_id (must be a positive integer)');
+        }
+        $blockId = $args['block_id'];
+
+        if (!isset($args['reason']) || !is_string($args['reason']) || trim($args['reason']) === '') {
+            return $this->jsonRpcError($id, -32602, 'Missing or invalid required argument: reason (must be a non-empty string)');
+        }
+        $reason = trim($args['reason']);
+
+        $existing = RunSheetBlock::findById($blockId);
+        if (!$existing) {
+            return $this->jsonRpcError($id, -32602, "Unknown block_id: #{$blockId}");
+        }
+
+        if (($existing['status'] ?? '') !== 'pending') {
+            return $this->jsonRpcError(
+                $id,
+                -32602,
+                "Cannot delete block #{$blockId} with status '{$existing['status']}': only pending blocks can be deleted"
+            );
+        }
+
+        $userId = $request->getAttribute('user_id');
+        try {
+            $deleted = RunSheetBlock::delete($blockId, $userId ? (int) $userId : null, $reason);
+            if (!$deleted) {
+                return $this->jsonRpcError($id, -32602, "Unknown block_id: #{$blockId}");
+            }
+            return $this->jsonRpcToolContent($id, [
+                'deleted' => true,
+                'block_id' => (int) $existing['id'],
+                'run_sheet_id' => (int) $existing['run_sheet_id'],
+                'title' => $existing['title'],
+                'status' => $existing['status'],
+            ]);
+        } catch (\RuntimeException $e) {
+            return $this->jsonRpcError($id, -32602, $e->getMessage());
+        } catch (Throwable $e) {
+            return $this->jsonRpcError($id, -32603, 'Failed to delete run sheet block: ' . $e->getMessage());
         }
     }
 
