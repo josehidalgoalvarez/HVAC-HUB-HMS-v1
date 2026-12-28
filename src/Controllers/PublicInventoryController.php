@@ -215,7 +215,8 @@ class PublicInventoryController extends BaseController
 
         try {
             $candidates = PartWorkflow::searchHarvestCandidates($query);
-            return $this->respond($candidates);
+            $projected = array_map([self::class, 'projectHarvestCandidate'], $candidates);
+            return $this->respond($projected);
         } catch (Throwable $e) {
             return $this->fail('server_error', $e->getMessage(), 500);
         }
@@ -388,6 +389,18 @@ class PublicInventoryController extends BaseController
     public static function projectStoredAppliance(array $row): array
     {
         unset($row['serial_number'], $row['serialNumber'], $row['notes']);
+        return $row;
+    }
+
+    public static function projectHarvestCandidate(array $row): array
+    {
+        unset(
+            $row['serial_number'],
+            $row['serialNumber'],
+            $row['rating_plate_url'],
+            $row['ratingPlateUrl'],
+            $row['notes']
+        );
         return $row;
     }
 

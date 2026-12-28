@@ -124,6 +124,15 @@ Db::execute(
      VALUES (2, 2, 2, NULL, ?, 'Donor Fridge', 'Fridge', 'Frigidaire', 'FFHT1826LS9', 'SN-STORED-222', 'stored', 'Donor note')",
     [(int) $sp1['id']]
 );
+// Vacant unit + appliance carrying fake serial_number and rating_plate_url for harvest-candidates test
+Db::execute(
+    "INSERT INTO unit (id, building_id, unit_number, occupancy_status)
+     VALUES (999, 1, '202', 'vacant')"
+);
+Db::execute(
+    "INSERT INTO appliance (id, property_id, building_id, unit_id, stockpile_id, name, type, brand, model_number, serial_number, rating_plate_url, status, notes)
+     VALUES (3, 1, 1, 999, NULL, 'Vacant Unit 202 Range', 'Range', 'GE', 'FAKE-MOD-202', 'FAKE-SN-HARVEST-333', 'https://example.invalid/fake-plate-333.jpg', 'operational', 'Fake harvest note')"
+);
 
 $app = AppFactory::create();
 $app->addBodyParsingMiddleware();
@@ -214,6 +223,26 @@ assertTest(
     && !array_key_exists('price_history', $pubPartShow)
     && !array_key_exists('unit_cost', $pubPartShow),
     'GET /api/public/parts/{id} strips price_history and unit_cost',
+    $passes,
+    $failures
+);
+
+$pubHarvest = $responses['GET /api/public/parts/harvest-candidates']['json']['data'] ?? [];
+$firstHarvest = $pubHarvest[0] ?? [];
+assertTest(
+    $responses['GET /api/public/parts/harvest-candidates']['status'] === 200
+    && !empty($firstHarvest)
+    && !array_key_exists('serial_number', $firstHarvest)
+    && !array_key_exists('serialNumber', $firstHarvest)
+    && !array_key_exists('rating_plate_url', $firstHarvest)
+    && !array_key_exists('ratingPlateUrl', $firstHarvest)
+    && !array_key_exists('notes', $firstHarvest)
+    && array_key_exists('name', $firstHarvest)
+    && array_key_exists('brand', $firstHarvest)
+    && array_key_exists('model_number', $firstHarvest)
+    && array_key_exists('building_name', $firstHarvest)
+    && array_key_exists('unit_number', $firstHarvest),
+    'GET /api/public/parts/harvest-candidates strips serial_number, serialNumber, rating_plate_url, ratingPlateUrl, and notes while preserving identifying fields',
     $passes,
     $failures
 );
