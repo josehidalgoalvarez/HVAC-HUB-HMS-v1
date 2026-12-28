@@ -186,5 +186,42 @@ check('18. AuthGate.tsx login gate is secure by default (VITE_REQUIRE_LOGIN !== 
   );
 });
 
+check('19. index.html carries meta description, robots noindex, Open Graph tags, and favicon.ico link', () => {
+  const indexHtml = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.ok(
+    indexHtml.includes('<meta name="description" content="HVACHome operations: building inventory, parts, and maintenance records.">'),
+    'Missing meta description in index.html'
+  );
+  assert.ok(
+    indexHtml.includes('<meta name="robots" content="noindex, nofollow">'),
+    'Missing robots noindex, nofollow meta in index.html'
+  );
+  assert.ok(indexHtml.includes('<meta property="og:title" content="HVACHome Operations">'), 'Missing og:title');
+  assert.ok(
+    indexHtml.includes('<meta property="og:description" content="HVACHome operations: building inventory, parts, and maintenance records.">'),
+    'Missing og:description'
+  );
+  assert.ok(indexHtml.includes('<meta property="og:type" content="website">'), 'Missing og:type');
+  assert.ok(
+    indexHtml.includes('<meta property="og:image" content="https://mediumturquoise-gazelle-912925.hostingersite.com/icons/pwa-512x512.png">'),
+    'Missing og:image'
+  );
+  assert.ok(
+    indexHtml.includes('<link rel="icon" href="/favicon.ico" sizes="any">'),
+    'Missing favicon.ico link in index.html'
+  );
+});
+
+check('20. public/robots.txt disallows all crawling without sitemap and public/favicon.ico exists', () => {
+  const robotsPath = path.resolve('public/robots.txt');
+  assert.ok(fs.existsSync(robotsPath), 'public/robots.txt does not exist');
+  const robots = fs.readFileSync(robotsPath, 'utf8');
+  assert.ok(robots.includes('User-agent: *'), 'robots.txt missing User-agent: *');
+  assert.ok(robots.includes('Disallow: /'), 'robots.txt missing Disallow: /');
+  assert.ok(!/sitemap/i.test(robots), 'robots.txt must not include a Sitemap line');
+  const favPath = path.resolve('public/favicon.ico');
+  assert.ok(fs.existsSync(favPath) && fs.statSync(favPath).size > 0, 'public/favicon.ico missing or empty');
+});
+
 console.log(`\nPublicMode Tests: ${passes} Passed, ${failures} Failed`);
 process.exit(failures > 0 ? 1 : 0);

@@ -28,10 +28,10 @@ RewriteRule ^api(.*)$ backend/public_api/index.php [QSA,L]
 RewriteCond %{HTTP:Authorization} .
 RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
-# 4. SPA Fallback: send non-existing files and non-existing directories to index.html
+# 4. True 404 for unknown paths (app routing is query-based on / via ?view=...)
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule ^ index.html [L]
+RewriteRule ^ - [R=404,L]
 
 # 5. Cache-Control & PWA Update Policy
 <IfModule mod_headers.c>

@@ -1,0 +1,3 @@
+# Inventory is link-shared, not indexed.
+User-agent: *
+Disallow: /
