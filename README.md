@@ -5,7 +5,7 @@ Phone-first building maintenance work-order and operations app for one technicia
 - **Stack:** React 19 + Vite + TypeScript frontend; Slim 4 PHP JSON API (`src/Controllers`, `src/Models`, `src/Services`).
 - **Repository:** `https://github.com/josehidalgoalvarez/HVAC-HUB-HMS-v1` (`main`)
 - **Live Site:** `https://mediumturquoise-gazelle-912925.hostingersite.com/`
-- **Live Version (as of Nov 14, 2026):** Frontend `mwgxcknu-91e8eb2` | Backend `b1d1e5a`
+- **Live Version:** see `/version.json` on the live site (frontend build and commit hash); backend deploys do not change it.
 
 ## Run Locally
 
