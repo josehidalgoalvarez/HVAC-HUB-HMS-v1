@@ -142,12 +142,12 @@ for (const fpath of allTsx) {
 }
 
 assert(
-  totalModalCallSites === 32,
-  `4.1 Found exactly 32 Modal usage call sites (got ${totalModalCallSites})`
+  totalModalCallSites === 33,
+  `4.1 Found exactly 33 Modal usage call sites (got ${totalModalCallSites})`
 );
 assert(
-  modalSitesWithTitle === 32,
-  `4.2 All 32 Modal usage call sites provide an accessible title prop (${modalSitesWithTitle}/32)`
+  modalSitesWithTitle === 33,
+  `4.2 All 33 Modal usage call sites provide an accessible title prop (${modalSitesWithTitle}/33)`
 );
 
 // 5. Glyph spans without aria-hidden

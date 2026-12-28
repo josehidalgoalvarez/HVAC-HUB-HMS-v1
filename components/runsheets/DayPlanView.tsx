@@ -9,7 +9,7 @@ import { BatchBuilderModal } from './BatchBuilderModal';
 import { CloseBlockModal } from './CloseBlockModal';
 import { Modal } from '../ui/Modal';
 import Button from '../ui/Button';
-import type { RunSheet, RunSheetBlock } from '../../types/domain';
+import type { RunSheet, RunSheetBlock, Ticket } from '../../types/domain';
 import { ExplainableTerm } from '../common/ExplainableTerm';
 
 interface DayPlanViewProps {
@@ -34,6 +34,15 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
   const [closingBlock, setClosingBlock] = useState<RunSheetBlock | null>(null);
   const [removingBlock, setRemovingBlock] = useState<RunSheetBlock | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
+  const [linkingBlock, setLinkingBlock] = useState<RunSheetBlock | null>(null);
+  const [linkMode, setLinkMode] = useState<'create' | 'existing'>('create');
+  const [linkTitle, setLinkTitle] = useState('');
+  const [linkWoNumber, setLinkWoNumber] = useState('');
+  const [linkSearch, setLinkSearch] = useState('');
+  const [existingTickets, setExistingTickets] = useState<Ticket[]>([]);
+  const [loadingExistingTickets, setLoadingExistingTickets] = useState(false);
+  const [isLinkingTicket, setIsLinkingTicket] = useState(false);
+  const [linkModalError, setLinkModalError] = useState<string | null>(null);
   const [showDeleteShellModal, setShowDeleteShellModal] = useState(false);
   const [isDeletingShell, setIsDeletingShell] = useState(false);
   const [showClearPlanModal, setShowClearPlanModal] = useState(false);
@@ -105,6 +114,103 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
     });
     setClosingBlock(null);
   };
+
+  const openLinkTicketModal = async (block: RunSheetBlock) => {
+    setLinkingBlock(block);
+    setLinkMode('create');
+    setLinkTitle(block.title || '');
+    setLinkWoNumber('');
+    setLinkSearch('');
+    setLinkModalError(null);
+    setActionError(null);
+    setLoadingExistingTickets(true);
+    try {
+      const list = await apiClient.getTickets();
+      setExistingTickets(Array.isArray(list) ? list : []);
+    } catch (err: unknown) {
+      setLinkModalError(err instanceof Error ? err.message : 'Unable to load existing tickets.');
+      setExistingTickets([]);
+    } finally {
+      setLoadingExistingTickets(false);
+    }
+  };
+
+  const handleCreateAndLinkTicket = async () => {
+    if (!activeRunSheet || !linkingBlock) return;
+    const trimmedTitle = linkTitle.trim() || linkingBlock.title;
+    setIsLinkingTicket(true);
+    setLinkModalError(null);
+    setActionError(null);
+
+    let createdTicketId: string | number | null = null;
+    try {
+      const created = await apiClient.createTicket({
+        title: trimmedTitle,
+        building_id: linkingBlock.building_id,
+        unit_id: linkingBlock.unit_id,
+        wo_number: linkWoNumber.trim() || null,
+        description: linkingBlock.notes || undefined,
+      });
+      createdTicketId = created.id;
+      const ticketLabel = created.wo_number || `Ticket #${createdTicketId}`;
+
+      await apiClient.updateRunSheetBlock(activeRunSheet.id, linkingBlock.id, {
+        ticket_id: createdTicketId,
+        reason: `Linked ${ticketLabel} from Day Plan block`,
+      });
+      await refreshSheet();
+
+      setLinkingBlock(null);
+      setFeedbackMessage(`Linked ${ticketLabel} to "${linkingBlock.title}".`);
+      setTimeout(() => setFeedbackMessage(null), 3000);
+    } catch (err: unknown) {
+      const baseMsg = err instanceof Error ? err.message : 'Failed to link ticket.';
+      const linkMsg = createdTicketId !== null
+        ? `Created Ticket #${createdTicketId}, but failed to link it to this block: ${baseMsg}. Switch to "Link existing" to attach Ticket #${createdTicketId}.`
+        : baseMsg;
+      setLinkModalError(linkMsg);
+      setActionError(linkMsg);
+    } finally {
+      setIsLinkingTicket(false);
+    }
+  };
+
+  const handleLinkExistingTicket = async (ticket: Ticket) => {
+    if (!activeRunSheet || !linkingBlock) return;
+    setIsLinkingTicket(true);
+    setLinkModalError(null);
+    setActionError(null);
+    const ticketLabel = ticket.wo_number || `Ticket #${ticket.id}`;
+
+    try {
+      await apiClient.updateRunSheetBlock(activeRunSheet.id, linkingBlock.id, {
+        ticket_id: ticket.id,
+        reason: `Linked ${ticketLabel} from Day Plan block`,
+      });
+      await refreshSheet();
+
+      setLinkingBlock(null);
+      setFeedbackMessage(`Linked ${ticketLabel} to "${linkingBlock.title}".`);
+      setTimeout(() => setFeedbackMessage(null), 3000);
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : 'Failed to link existing ticket.';
+      setLinkModalError(errMsg);
+      setActionError(errMsg);
+    } finally {
+      setIsLinkingTicket(false);
+    }
+  };
+
+  const filteredLinkableTickets = existingTickets.filter((t) => {
+    const status = String(t.status || '').toLowerCase();
+    if (status === 'closed' || status === 'done' || status === 'archived') {
+      return false;
+    }
+    const q = linkSearch.trim().toLowerCase();
+    if (!q) return true;
+    const label = `${t.wo_number || ''} ticket #${t.id} ${t.id} ${t.title || ''} ${t.building_name || t.buildingName || ''} ${t.unit_number || t.unitNumber || ''}`.toLowerCase();
+    return label.includes(q);
+  });
 
   const handleConfirmRemoveBlock = async () => {
     if (!activeRunSheet || !removingBlock) return;
@@ -494,10 +600,17 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
                           className="px-2 py-0.5 text-xs font-mono font-bold bg-primary/10 text-primary rounded-lg border border-primary/20 hover:bg-primary/20 flex items-center gap-1 shrink-0"
                         >
                           <span aria-hidden="true" className="material-symbols-outlined text-[12px]">link</span>
-                          {block.wo_number || `WO #${block.ticket_id}`}
+                          {block.wo_number || `Ticket #${block.ticket_id}`}
                         </button>
                       ) : (
-                        <span className="text-xs text-gray-400 font-mono shrink-0">Site Task</span>
+                        <button
+                          type="button"
+                          onClick={() => openLinkTicketModal(block)}
+                          className="px-2 py-0.5 text-xs font-mono font-bold bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-primary/10 hover:text-primary hover:border-primary/30 flex items-center gap-1 shrink-0"
+                        >
+                          <span aria-hidden="true" className="material-symbols-outlined text-[12px]">add_link</span>
+                          Link ticket
+                        </button>
                       )}
                       <h3 className="text-sm font-bold text-brand-black dark:text-white truncate flex-1 min-w-[140px]">
                         {block.title}
@@ -846,6 +959,140 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
                 {isRemoving ? 'Removing...' : 'Remove'}
               </Button>
             </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Link or Create Ticket Modal */}
+      {linkingBlock && (
+        <Modal
+          title={linkingBlock.title || 'Link ticket'}
+          onClose={() => !isLinkingTicket && setLinkingBlock(null)}
+          className="max-w-md"
+        >
+          <div className="space-y-4">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setLinkMode('create')}
+                className={`flex-1 min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold border transition-colors ${
+                  linkMode === 'create'
+                    ? 'bg-primary text-white border-primary'
+                    : 'bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-700'
+                }`}
+              >
+                Create ticket
+              </button>
+              <button
+                type="button"
+                onClick={() => setLinkMode('existing')}
+                className={`flex-1 min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold border transition-colors ${
+                  linkMode === 'existing'
+                    ? 'bg-primary text-white border-primary'
+                    : 'bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-700'
+                }`}
+              >
+                Link existing
+              </button>
+            </div>
+
+            {linkModalError && (
+              <div className="p-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+                {linkModalError}
+              </div>
+            )}
+
+            {linkMode === 'create' ? (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                    Ticket title
+                  </label>
+                  <input
+                    type="text"
+                    value={linkTitle}
+                    onChange={(e) => setLinkTitle(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm text-brand-black dark:text-white"
+                  />
+                </div>
+                <div className="text-xs text-text-sub-light dark:text-text-sub-dark">
+                  Location: <span className="font-semibold text-brand-black dark:text-white">{linkingBlock.building_name || 'Site'}</span>
+                  {linkingBlock.unit_number ? ` • Unit ${linkingBlock.unit_number}` : ''}
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                    WO number (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={linkWoNumber}
+                    onChange={(e) => setLinkWoNumber(e.target.value)}
+                    placeholder="Leave blank if no Yardi WO yet"
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm text-brand-black dark:text-white"
+                  />
+                </div>
+                <div className="flex gap-3 pt-1">
+                  <Button
+                    onClick={() => setLinkingBlock(null)}
+                    variant="secondary"
+                    disabled={isLinkingTicket}
+                    fullWidth
+                    className="min-h-[44px]"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    onClick={handleCreateAndLinkTicket}
+                    variant="primary"
+                    disabled={isLinkingTicket}
+                    fullWidth
+                    className="min-h-[44px]"
+                  >
+                    {isLinkingTicket ? 'Creating...' : 'Create & link'}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  value={linkSearch}
+                  onChange={(e) => setLinkSearch(e.target.value)}
+                  placeholder="Search by WO, Ticket #, title, building, unit..."
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm text-brand-black dark:text-white"
+                />
+                <div className="max-h-64 overflow-y-auto space-y-2">
+                  {loadingExistingTickets ? (
+                    <p className="text-xs text-gray-500 text-center py-4">Loading tickets...</p>
+                  ) : filteredLinkableTickets.length === 0 ? (
+                    <p className="text-xs text-gray-500 text-center py-4">No matching open tickets.</p>
+                  ) : (
+                    filteredLinkableTickets.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        disabled={isLinkingTicket}
+                        onClick={() => handleLinkExistingTicket(t)}
+                        className="w-full min-h-[44px] text-left p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 hover:border-primary/40 hover:bg-primary/5 transition-colors"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-mono font-bold text-primary shrink-0">
+                            {t.wo_number || `Ticket #${t.id}`}
+                          </span>
+                          <span className="text-xs font-semibold text-brand-black dark:text-white truncate">
+                            {t.title}
+                          </span>
+                        </div>
+                        <div className="text-xs text-text-sub-light dark:text-text-sub-dark mt-0.5 truncate">
+                          {t.building_name || t.buildingName || 'Site'}
+                          {(t.unit_number || t.unitNumber) ? ` • Unit ${t.unit_number || t.unitNumber}` : ''}
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </Modal>
       )}
