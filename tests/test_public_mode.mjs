@@ -175,5 +175,16 @@ check('17. PUBLIC_VIEWS gated-views boundary is unchanged (8 public views)', () 
   assert.equal(items.length, 8, `Expected 8 PUBLIC_VIEWS, got ${items.length}`);
 });
 
+check('18. AuthGate.tsx login gate is secure by default (VITE_REQUIRE_LOGIN !== false) without old opt-in expression', () => {
+  assert.ok(
+    authGateSrc.includes("const gateEnabled = import.meta.env.VITE_REQUIRE_LOGIN !== 'false';"),
+    "AuthGate.tsx must default gateEnabled on unless VITE_REQUIRE_LOGIN === 'false'"
+  );
+  assert.ok(
+    !authGateSrc.includes("import.meta.env.DEV || import.meta.env.VITE_REQUIRE_LOGIN === 'true'"),
+    'AuthGate.tsx must not retain the old opt-in gate expression'
+  );
+});
+
 console.log(`\nPublicMode Tests: ${passes} Passed, ${failures} Failed`);
 process.exit(failures > 0 ? 1 : 0);

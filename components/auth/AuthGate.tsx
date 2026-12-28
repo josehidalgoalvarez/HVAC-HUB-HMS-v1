@@ -26,9 +26,8 @@ interface AuthGateProps {
   children: React.ReactNode;
 }
 
-// Gate is active in local dev, or when VITE_REQUIRE_LOGIN=true. The static mockup build is unaffected.
-const gateEnabled =
-  import.meta.env.DEV || import.meta.env.VITE_REQUIRE_LOGIN === 'true';
+// Gate is on by default in dev and production; only an explicit VITE_REQUIRE_LOGIN=false disables it, for the static mockup build.
+const gateEnabled = import.meta.env.VITE_REQUIRE_LOGIN !== 'false';
 
 const ACCENT = '#0077b6';
 

@@ -66,6 +66,8 @@ Follow these steps in exact chronological order:
    git push origin main
    ```
 3. Build the production frontend distribution (this stamps the current commit hash into `dist/version.json`):
+   - Production `.env.local` flags: `VITE_USE_API=true` and `VITE_REQUIRE_LOGIN=true`. Use `VITE_REQUIRE_LOGIN=false` only for a static mockup build, never for the live deploy.
+   - Without `VITE_REQUIRE_LOGIN`, the gate now stays on, but `VITE_USE_API` still decides live data vs mock data, so both belong in `.env.local` before building.
    ```bash
    npm run build
    ```
