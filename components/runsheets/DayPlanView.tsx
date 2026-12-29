@@ -43,6 +43,10 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
   const [loadingExistingTickets, setLoadingExistingTickets] = useState(false);
   const [isLinkingTicket, setIsLinkingTicket] = useState(false);
   const [linkModalError, setLinkModalError] = useState<string | null>(null);
+  const [editingTimeBlock, setEditingTimeBlock] = useState<RunSheetBlock | null>(null);
+  const [editMinutesInput, setEditMinutesInput] = useState('');
+  const [isSavingTime, setIsSavingTime] = useState(false);
+  const [editTimeError, setEditTimeError] = useState<string | null>(null);
   const [showDeleteShellModal, setShowDeleteShellModal] = useState(false);
   const [isDeletingShell, setIsDeletingShell] = useState(false);
   const [showClearPlanModal, setShowClearPlanModal] = useState(false);
@@ -211,6 +215,56 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
     const label = `${t.wo_number || ''} ticket #${t.id} ${t.id} ${t.title || ''} ${t.building_name || t.buildingName || ''} ${t.unit_number || t.unitNumber || ''}`.toLowerCase();
     return label.includes(q);
   });
+
+  const openEditTimeModal = (block: RunSheetBlock) => {
+    setEditingTimeBlock(block);
+    setEditMinutesInput(
+      block.actual_minutes !== null && block.actual_minutes !== undefined
+        ? String(block.actual_minutes)
+        : ''
+    );
+    setEditTimeError(null);
+    setActionError(null);
+  };
+
+  const handleSaveEditTime = async () => {
+    if (!activeRunSheet || !editingTimeBlock) return;
+    const trimmed = editMinutesInput.trim();
+    let nextMinutes: number | null = null;
+    if (trimmed !== '') {
+      if (!/^\d+$/.test(trimmed)) {
+        setEditTimeError('Enter a whole number of minutes between 0 and 1440, or leave blank to clear.');
+        return;
+      }
+      const parsed = Number(trimmed);
+      if (parsed < 0 || parsed > 1440) {
+        setEditTimeError('Minutes must be between 0 and 1440.');
+        return;
+      }
+      nextMinutes = parsed;
+    }
+
+    setIsSavingTime(true);
+    setEditTimeError(null);
+    setActionError(null);
+    try {
+      await apiClient.updateRunSheetBlock(activeRunSheet.id, editingTimeBlock.id, {
+        actual_minutes: nextMinutes,
+        reason: 'Edited in Day Plan',
+      });
+      await refreshSheet();
+      const targetTitle = editingTimeBlock.title;
+      setEditingTimeBlock(null);
+      setFeedbackMessage(`Updated actual minutes for "${targetTitle}".`);
+      setTimeout(() => setFeedbackMessage(null), 3000);
+    } catch (err: unknown) {
+      const timeErrMsg = err instanceof Error ? err.message : 'Failed to update actual minutes.';
+      setEditTimeError(timeErrMsg);
+      setActionError(timeErrMsg);
+    } finally {
+      setIsSavingTime(false);
+    }
+  };
 
   const handleConfirmRemoveBlock = async () => {
     if (!activeRunSheet || !removingBlock) return;
@@ -597,7 +651,13 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
                       {block.ticket_id ? (
                         <button
                           onClick={() => onOpenTicket?.(String(block.ticket_id))}
-                          className="px-2 py-0.5 text-xs font-mono font-bold bg-primary/10 text-primary rounded-lg border border-primary/20 hover:bg-primary/20 flex items-center gap-1 shrink-0"
+                          title={block.wo_number ? `Open ${block.wo_number}` : 'No Yardi WO number assigned'}
+                          aria-label={block.wo_number ? `Open ${block.wo_number}` : `Ticket #${block.ticket_id} — No Yardi WO number assigned`}
+                          className={`px-2 py-0.5 text-xs font-mono font-bold rounded-lg border flex items-center gap-1 shrink-0 ${
+                            block.wo_number
+                              ? 'bg-primary/10 text-primary border-primary/20 hover:bg-primary/20'
+                              : 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-800'
+                          }`}
                         >
                           <span aria-hidden="true" className="material-symbols-outlined text-[12px]">link</span>
                           {block.wo_number || `Ticket #${block.ticket_id}`}
@@ -708,6 +768,17 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
                         Remove
                       </button>
 
+                      {isCompleted && (
+                        <button
+                          type="button"
+                          onClick={() => openEditTimeModal(block)}
+                          className="py-1.5 px-3 min-h-[44px] text-xs font-bold bg-gray-100 dark:bg-card-dark text-text-main-light dark:text-text-main-dark border border-gray-200 dark:border-gray-700 rounded-xl hover:bg-gray-200 dark:hover:bg-neutral-800 flex items-center gap-1 active:scale-95 transition-all"
+                          title="Edit actual minutes"
+                        >
+                          <span aria-hidden="true" className="material-symbols-outlined text-sm text-primary">schedule</span>
+                          Edit time
+                        </button>
+                      )}
                       {!isCompleted && onOpenQuickLog && (
                         <button
                           onClick={() => onOpenQuickLog(block)}
@@ -1093,6 +1164,62 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
                 </div>
               </div>
             )}
+          </div>
+        </Modal>
+      )}
+
+      {/* Edit Actual Minutes Modal */}
+      {editingTimeBlock && (
+        <Modal
+          title={editingTimeBlock.title || 'Edit actual minutes'}
+          onClose={() => !isSavingTime && setEditingTimeBlock(null)}
+          className="max-w-sm"
+        >
+          <div className="space-y-4">
+            <p className="text-xs text-text-sub-light dark:text-text-sub-dark">
+              Estimated: <span className="font-mono font-bold text-brand-black dark:text-white">{editingTimeBlock.estimated_minutes}m</span>
+            </p>
+            {editTimeError && (
+              <div className="p-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+                {editTimeError}
+              </div>
+            )}
+            <div>
+              <label htmlFor="edit-actual-minutes" className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                Actual minutes (0–1440, blank to clear)
+              </label>
+              <input
+                id="edit-actual-minutes"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={1440}
+                step={5}
+                value={editMinutesInput}
+                onChange={(e) => setEditMinutesInput(e.target.value)}
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm font-mono text-brand-black dark:text-white"
+              />
+            </div>
+            <div className="flex gap-3 pt-1">
+              <Button
+                onClick={() => setEditingTimeBlock(null)}
+                variant="secondary"
+                disabled={isSavingTime}
+                fullWidth
+                className="min-h-[44px]"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleSaveEditTime}
+                variant="primary"
+                disabled={isSavingTime}
+                fullWidth
+                className="min-h-[44px]"
+              >
+                {isSavingTime ? 'Saving...' : 'Save'}
+              </Button>
+            </div>
           </div>
         </Modal>
       )}

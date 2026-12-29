@@ -76,5 +76,37 @@ check('6. Partial-failure honesty names the created ticket id if createTicket su
   );
 });
 
+check('7. Linked chip classes branch on block.wo_number with amber styling when absent', () => {
+  assert.ok(
+    /block\.wo_number\s*\?[\s\S]*?bg-primary\/10[\s\S]*?:[\s\S]*?bg-amber-100/.test(src),
+    'Linked chip className must branch on block.wo_number with amber classes for no-WO tickets'
+  );
+});
+
+check('8. No-WO chip carries title and aria-label saying "No Yardi WO number assigned"', () => {
+  assert.ok(
+    src.includes('No Yardi WO number assigned'),
+    'No-WO chip must carry "No Yardi WO number assigned" for non-color-only clarity'
+  );
+  assert.ok(
+    /title=\{block\.wo_number\s*\?/.test(src) && /aria-label=\{block\.wo_number\s*\?/.test(src),
+    'Both title and aria-label should branch on block.wo_number'
+  );
+});
+
+check('9. Completed footer renders an Edit time button gated on isCompleted', () => {
+  assert.ok(
+    /isCompleted[\s\S]*?Edit time/.test(src),
+    'Completed footer must render an Edit time button gated on isCompleted'
+  );
+});
+
+check('10. Edit-time save calls updateRunSheetBlock with actual_minutes and reason', () => {
+  assert.ok(
+    /apiClient\.updateRunSheetBlock\([\s\S]*?actual_minutes[\s\S]*?Edited in Day Plan/.test(src),
+    'Edit-time save must call apiClient.updateRunSheetBlock with actual_minutes and reason "Edited in Day Plan"'
+  );
+});
+
 console.log(`\nDayPlanTicketLink Tests: ${passes} Passed, ${failures} Failed`);
 process.exit(failures > 0 ? 1 : 0);
