@@ -725,16 +725,16 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
                   </div>
 
                   {/* Footer / Actions */}
-                  <div className={`mt-3 pt-2.5 border-t flex items-center justify-between gap-2 ${
+                  <div className={`mt-3 pt-2.5 border-t flex flex-wrap items-center justify-between gap-2 ${
                     isCompleted ? 'border-emerald-500/30 dark:border-emerald-500/40' : 'border-gray-100 dark:border-gray-800'
                   }`}>
                     {isCompleted ? (
-                      <div className="flex items-center gap-2 text-xs">
-                        <span className="px-2 py-0.5 rounded-lg bg-emerald-600 text-white font-bold flex items-center gap-1 shadow-2xs">
+                      <div className="flex items-center gap-2 text-xs min-w-0">
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-600 text-white font-bold flex items-center gap-1 shadow-2xs shrink-0 whitespace-nowrap">
                           <span aria-hidden="true" className="material-symbols-outlined text-sm">done_all</span>
                           <ExplainableTerm term="completed">Completed</ExplainableTerm>
                         </span>
-                        <span className="font-mono font-bold text-emerald-950 dark:text-emerald-100">
+                        <span className="font-mono font-bold text-emerald-950 dark:text-emerald-100 whitespace-nowrap">
                           Est: {block.estimated_minutes}m
                           {block.actual_minutes && block.actual_minutes > 0 ? ` | Act: ${block.actual_minutes}m` : ''}
                           {block.variance_minutes !== null && (
@@ -756,11 +756,11 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
                       </div>
                     )}
 
-                    <div className="flex items-center gap-1.5 ml-auto">
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 ml-auto">
                       {/* Remove block button (one per job/block, asks confirmation) */}
                       <button
                         onClick={() => setRemovingBlock(block)}
-                        className="py-1.5 px-3 min-h-[44px] text-xs font-bold text-brand-red hover:bg-red-50 dark:hover:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-xl flex items-center gap-1 active:scale-95 transition-all"
+                        className="py-1.5 px-3 min-h-[44px] text-xs font-bold text-brand-red hover:bg-red-50 dark:hover:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-xl flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition-all"
                         title="Remove this job from the Day Plan"
                         aria-label={`Remove ${block.title} from Day Plan`}
                       >
@@ -772,7 +772,7 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
                         <button
                           type="button"
                           onClick={() => openEditTimeModal(block)}
-                          className="py-1.5 px-3 min-h-[44px] text-xs font-bold bg-gray-100 dark:bg-card-dark text-text-main-light dark:text-text-main-dark border border-gray-200 dark:border-gray-700 rounded-xl hover:bg-gray-200 dark:hover:bg-neutral-800 flex items-center gap-1 active:scale-95 transition-all"
+                          className="py-1.5 px-3 min-h-[44px] text-xs font-bold bg-gray-100 dark:bg-card-dark text-text-main-light dark:text-text-main-dark border border-gray-200 dark:border-gray-700 rounded-xl hover:bg-gray-200 dark:hover:bg-neutral-800 flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition-all"
                           title="Edit actual minutes"
                         >
                           <span aria-hidden="true" className="material-symbols-outlined text-sm text-primary">schedule</span>
@@ -782,7 +782,7 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
                       {!isCompleted && onOpenQuickLog && (
                         <button
                           onClick={() => onOpenQuickLog(block)}
-                          className="py-1.5 px-3 min-h-[44px] text-xs font-bold bg-gray-100 dark:bg-card-dark text-text-main-light dark:text-text-main-dark border border-gray-200 dark:border-gray-700 rounded-xl hover:bg-gray-200 dark:hover:bg-neutral-800 flex items-center gap-1 active:scale-95 transition-all"
+                          className="py-1.5 px-3 min-h-[44px] text-xs font-bold bg-gray-100 dark:bg-card-dark text-text-main-light dark:text-text-main-dark border border-gray-200 dark:border-gray-700 rounded-xl hover:bg-gray-200 dark:hover:bg-neutral-800 flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition-all"
                           title="Open quick field logging session (<60s)"
                         >
                           <span aria-hidden="true" className="material-symbols-outlined text-sm text-primary">bolt</span>
@@ -792,7 +792,7 @@ export const DayPlanView: React.FC<DayPlanViewProps> = ({
                       {!isCompleted && (
                         <button
                           onClick={() => setClosingBlock(block)}
-                          className="py-1.5 px-3 min-h-[44px] text-xs font-bold bg-primary text-white rounded-xl shadow-xs hover:bg-primary/90 flex items-center gap-1 active:scale-95 transition-all"
+                          className="py-1.5 px-3 min-h-[44px] text-xs font-bold bg-primary text-white rounded-xl shadow-xs hover:bg-primary/90 flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition-all"
                         >
                           <span aria-hidden="true" className="material-symbols-outlined text-sm">check_circle</span>
                           Close Block

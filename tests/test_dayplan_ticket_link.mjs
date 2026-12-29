@@ -108,5 +108,17 @@ check('10. Edit-time save calls updateRunSheetBlock with actual_minutes and reas
   );
 });
 
+check('11. Completed block footer wraps cleanly on narrow screens with nowrap Est/Act and action buttons', () => {
+  const footerIdx = src.indexOf('{/* Footer / Actions */}');
+  assert.ok(footerIdx !== -1, 'Missing Footer / Actions comment');
+  const footerEnd = src.indexOf('</PullToRefresh>', footerIdx);
+  const footerBlock = src.slice(footerIdx, footerEnd !== -1 ? footerEnd : footerIdx + 6000);
+  assert.ok(/flex flex-wrap items-center justify-between gap-2/.test(footerBlock), 'Footer container must use flex-wrap');
+  assert.ok(/bg-emerald-600 text-white font-bold flex items-center gap-1 shadow-2xs shrink-0 whitespace-nowrap/.test(footerBlock), 'Completed badge must stay shrink-0 whitespace-nowrap');
+  assert.ok(/font-mono font-bold text-emerald-950 dark:text-emerald-100 whitespace-nowrap/.test(footerBlock), 'Est/Act span must have whitespace-nowrap');
+  const btnMatches = footerBlock.match(/whitespace-nowrap shrink-0/g) || [];
+  assert.ok(btnMatches.length >= 4, `Expected whitespace-nowrap shrink-0 on all 4 footer action buttons, got ${btnMatches.length}`);
+});
+
 console.log(`\nDayPlanTicketLink Tests: ${passes} Passed, ${failures} Failed`);
 process.exit(failures > 0 ? 1 : 0);
